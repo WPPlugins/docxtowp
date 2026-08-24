@@ -446,3 +446,59 @@
 	}
 
 }());
+
+/* ── Contextual notice dismissal ──────────────────────────────────────────
+   WordPress draws the × on an .is-dismissible notice and hides it, but does
+   not persist anything. This records the dismissal so the notice does not
+   come back on the next page load.                                        */
+(function () {
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('.notice-dismiss');
+		if (!btn) { return; }
+
+		var notice = btn.closest('[data-dtpost-notice]');
+		if (!notice || typeof DTPOST === 'undefined') { return; }
+
+		var body = new FormData();
+		body.append('action', 'dtpost_dismiss_notice');
+		body.append('nonce', DTPOST.nonce);
+		body.append('key', notice.getAttribute('data-dtpost-notice'));
+
+		fetch(DTPOST.ajax_url, { method: 'POST', body: body, credentials: 'same-origin' })
+			.catch(function () { /* It is hidden for this page either way. */ });
+	});
+})();
+
+/* ── Undo an import ───────────────────────────────────────────────────────
+   Trashes the post that was just created, so a first import feels
+   reversible. Trash, not delete — it is still recoverable afterwards.   */
+(function () {
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-dtpost-trash]');
+		if (!btn || typeof DTPOST === 'undefined') { return; }
+
+		if (!window.confirm(DTPOST.strings.confirm_trash)) { return; }
+
+		btn.disabled = true;
+
+		var body = new FormData();
+		body.append('action', 'dtpost_trash_post');
+		body.append('nonce', DTPOST.nonce);
+		body.append('post_id', btn.getAttribute('data-dtpost-trash'));
+
+		fetch(DTPOST.ajax_url, { method: 'POST', body: body, credentials: 'same-origin' })
+			.then(function (r) { return r.json(); })
+			.then(function (res) {
+				if (res && res.success && res.data && res.data.redirect) {
+					window.location.href = res.data.redirect;
+					return;
+				}
+				btn.disabled = false;
+				window.alert((res && res.data && res.data.message) || DTPOST.strings.error);
+			})
+			.catch(function () {
+				btn.disabled = false;
+				window.alert(DTPOST.strings.error);
+			});
+	});
+})();

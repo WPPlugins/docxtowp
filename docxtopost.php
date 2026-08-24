@@ -3,7 +3,7 @@
  * Plugin Name:       DocxToPost – Convert DOCX Files to WP Posts, Pages & Custom Post Types
  * Plugin URI:        https://docxtowp.com
  * Description:       Convert .docx files into WordPress posts with preserved formatting. Upload, preview, and publish — no copy-paste needed.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Author:            Nagaraj
  * Author URI:        https://twitter.com/Nagaraj_Dev143
  * License:           GPL-2.0+
@@ -12,7 +12,7 @@
  * Domain Path:       /languages
  * Requires PHP:      8.0
  * Requires at least: 6.0
- * Tested up to:      7.0
+ * Tested up to:      7.1
  */
 
 if (!defined('ABSPATH')) {
@@ -30,7 +30,7 @@ if (defined('DTPOST_VERSION')) {
 	return;
 }
 
-define('DTPOST_VERSION', '1.0.0');
+define('DTPOST_VERSION', '1.1.0');
 define('DTPOST_PLUGIN_FILE', __FILE__);
 define('DTPOST_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DTPOST_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -66,6 +66,7 @@ if (file_exists(DTPOST_PLUGIN_DIR . 'vendor/autoload.php')) {
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-permissions.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-image.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-parser.php';
+require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-blocks.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-publisher.php';
 
 // Activation / deactivation / uninstall.
@@ -92,6 +93,7 @@ function dtpost_activate(): void
 		'dtpost_default_status' => 'draft',
 		'dtpost_max_upload_mb' => 10,
 		'dtpost_allowed_roles' => array('administrator', 'editor'),
+		'dtpost_content_format' => 'auto',
 	);
 
 	foreach ($defaults as $key => $value) {
@@ -100,7 +102,10 @@ function dtpost_activate(): void
 		}
 	}
 
-	flush_rewrite_rules();
+	// Schedule the temp-file cleanup here rather than on every page load.
+	if (!wp_next_scheduled('dtpost_cleanup_cron')) {
+		wp_schedule_event(time(), 'daily', 'dtpost_cleanup_cron');
+	}
 }
 
 /**
@@ -109,6 +114,134 @@ function dtpost_activate(): void
 function dtpost_deactivate(): void
 {
 	dtpost_clean_temp_dir();
+	wp_clear_scheduled_hook('dtpost_cleanup_cron');
+}
+
+/**
+ * Whether imported content should be written as block markup.
+ *
+ * 'auto' follows whatever editor the post type actually uses, which is the
+ * right answer for both a stock site and one running Classic Editor. The two
+ * explicit values exist because that detection cannot know about a site whose
+ * authors have simply decided one way or the other.
+ */
+function dtpost_use_block_format(string $post_type): bool
+{
+	$format = (string) get_option('dtpost_content_format', 'auto');
+
+	if ('blocks' === $format) {
+		return true;
+	}
+	if ('classic' === $format) {
+		return false;
+	}
+
+	if (!function_exists('use_block_editor_for_post_type')) {
+		require_once ABSPATH . 'wp-admin/includes/post.php';
+	}
+
+	return function_exists('use_block_editor_for_post_type')
+		? use_block_editor_for_post_type($post_type)
+		: true;
+}
+
+/**
+ * Builds a link to the Pro site, tagged with where in the plugin it was clicked.
+ *
+ * Without the campaign parameters there is no way to tell a sale that came
+ * from the plugin from one that came from search, and therefore no way to
+ * know which of these placements is worth keeping.
+ *
+ * @param string $placement Short slug for the spot the link sits in.
+ */
+function dtpost_pro_url(string $placement = 'plugin'): string
+{
+	return add_query_arg(
+		array(
+			'utm_source' => 'wporg-plugin',
+			'utm_medium' => sanitize_key($placement),
+			'utm_campaign' => 'free-to-pro',
+		),
+		'https://docxtowp.com/'
+	);
+}
+
+/**
+ * Renders the Pro feature card.
+ *
+ * This is an informational card on the plugin's own screens — it describes
+ * what Pro does and links out. It deliberately does not render a disabled
+ * copy of any Pro feature: shipping locked functionality is what the Plugin
+ * Directory's guideline 5 prohibits, whereas advertising is allowed.
+ *
+ * The card carries no dismiss control because it is part of the page rather
+ * than a notice interrupting it. The guideline 11 requirement to be
+ * dismissible applies to admin notices and dashboard widgets — see
+ * dtpost_admin_notices(), where it is honoured.
+ *
+ * @param string $placement Campaign slug for the CTA link.
+ */
+function dtpost_render_pro_card(string $placement = 'upload-sidebar'): void
+{
+	// Three, matching the three pillars on the Upgrade page. Rollback used to
+	// be a fourth here; it is a reassurance rather than a reason to buy, and
+	// it belongs on the page that has room to explain it.
+	$features = array(
+		array(
+			'title' => __('Bulk import', 'docxtowp'),
+			'desc' => __('Up to 100 documents in one pass, with one-click rollback of the whole job.', 'docxtowp'),
+		),
+		array(
+			'title' => __('Drip publishing', 'docxtowp'),
+			'desc' => __('Schedule a whole batch — one post per weekday from Monday 09:00.', 'docxtowp'),
+		),
+		array(
+			'title' => __('SEO automation', 'docxtowp'),
+			'desc' => __('Titles, descriptions and focus keyphrases for Yoast and Rank Math, from templates.', 'docxtowp'),
+		),
+	);
+	?>
+	<div class="dtpost-pro-card">
+		<div class="dtpost-pro-card__head">
+			<span class="dtpost-pro-card__badge"><?php esc_html_e('Pro', 'docxtowp'); ?></span>
+			<h3><?php esc_html_e('Importing more than one document?', 'docxtowp'); ?></h3>
+		</div>
+
+		<ul class="dtpost-pro-card__list">
+			<?php foreach ($features as $feature) : ?>
+			<li>
+				<strong><?php echo esc_html($feature['title']); ?></strong>
+				<span><?php echo esc_html($feature['desc']); ?></span>
+			</li>
+			<?php endforeach; ?>
+		</ul>
+
+		<a class="dtpost-pro-card__cta" href="<?php echo esc_url(dtpost_pro_url($placement)); ?>" target="_blank" rel="noopener noreferrer">
+			<?php esc_html_e('See what Pro adds', 'docxtowp'); ?>
+		</a>
+	</div>
+	<?php
+}
+
+/**
+ * Records an exception in the PHP error log without showing it to the browser.
+ *
+ * The message, file path and line number are useful to whoever runs the site
+ * and are an information disclosure to everyone else, so they go to the log
+ * and the user gets a generic message.
+ */
+function dtpost_log_exception(\Throwable $e): void
+{
+	if (defined('WP_DEBUG') && WP_DEBUG) {
+		error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			sprintf(
+				'DocxToPost: %s in %s:%d',
+				$e->getMessage(),
+				$e->getFile(),
+				$e->getLine()
+			)
+		);
+	}
 }
 
 /**
@@ -150,12 +283,306 @@ add_action('wp_ajax_dtpost_upload_docx', 'dtpost_ajax_upload_docx');
 add_action('wp_ajax_dtpost_publish_post', 'dtpost_ajax_publish_post');
 add_action('wp_ajax_dtpost_tag_search', 'dtpost_ajax_tag_search');
 add_action('wp_ajax_dtpost_clear_temp', 'dtpost_ajax_clear_temp');
+add_action('wp_ajax_dtpost_dismiss_notice', 'dtpost_ajax_dismiss_notice');
+add_action('wp_ajax_dtpost_trash_post', 'dtpost_ajax_trash_post');
 
-// Daily cron to clean temp dir.
-add_action('dtpost_cleanup_cron', 'dtpost_clean_temp_dir');
-if (!wp_next_scheduled('dtpost_cleanup_cron')) {
-	wp_schedule_event(time(), 'daily', 'dtpost_cleanup_cron');
+/**
+ * AJAX: move a just-imported post to the trash.
+ *
+ * The point is that a first import feels reversible. It trashes rather than
+ * deletes, so the post is still recoverable from the Trash afterwards.
+ */
+function dtpost_ajax_trash_post(): void
+{
+	check_ajax_referer('dtpost_nonce', 'nonce');
+
+	$post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
+	if (!$post_id) {
+		wp_send_json_error(array('message' => __('No post specified.', 'docxtowp')));
+	}
+
+	// delete_post is the capability WordPress itself checks for trashing, and
+	// it is per-post, so this covers "someone else's post" as well as "wrong
+	// role" without a second check.
+	if (!current_user_can('delete_post', $post_id)) {
+		wp_send_json_error(array('message' => __('You are not allowed to remove this post.', 'docxtowp')));
+	}
+
+	if (!wp_trash_post($post_id)) {
+		wp_send_json_error(array('message' => __('Could not move the post to the trash.', 'docxtowp')));
+	}
+
+	// The conversion no longer stands, so it should not count toward the
+	// thresholds that decide when to show a notice.
+	$user_id = get_current_user_id();
+	$count = dtpost_conversion_count();
+	if ($count > 0) {
+		update_user_meta($user_id, 'dtpost_conversion_count', $count - 1);
+	}
+
+	wp_send_json_success(array('redirect' => admin_url('admin.php?page=docxtowp')));
 }
+
+// Contextual notices on the plugin's own screens.
+add_action('admin_notices', 'dtpost_admin_notices');
+
+// Site Health test, so "why won't my document upload" is self-serve.
+add_filter('site_status_tests', 'dtpost_register_site_health_test');
+
+/**
+ * Registers a Site Health test covering everything an import depends on.
+ *
+ * @param array<string,array<string,mixed>> $tests
+ * @return array<string,array<string,mixed>>
+ */
+function dtpost_register_site_health_test(array $tests): array
+{
+	$tests['direct']['dtpost_requirements'] = array(
+		'label' => __('DocxToPost can convert documents', 'docxtowp'),
+		'test' => 'dtpost_site_health_check',
+	);
+
+	return $tests;
+}
+
+/**
+ * Checks the three things an import actually needs, and reports what is wrong.
+ *
+ * @return array<string,mixed>
+ */
+function dtpost_site_health_check(): array
+{
+	$problems = array();
+
+	if (!class_exists('ZipArchive')) {
+		$problems[] = __('The ZipArchive PHP extension is not installed. A .docx file is a zip archive, so nothing can be read without it — ask your host to enable it.', 'docxtowp');
+	}
+
+	if (!class_exists('DOMDocument')) {
+		$problems[] = __('The DOM PHP extension is not installed. Ask your host to enable it.', 'docxtowp');
+	}
+
+	$temp_dir = dtpost_get_temp_dir();
+	$parent = dirname(untrailingslashit($temp_dir));
+	if ((is_dir($temp_dir) && !wp_is_writable($temp_dir)) || (!is_dir($temp_dir) && !wp_is_writable($parent))) {
+		$problems[] = sprintf(
+			/* translators: %s: filesystem path */
+			__('The upload directory is not writable (%s). Uploads will fail until it is.', 'docxtowp'),
+			$temp_dir
+		);
+	}
+
+	$setting_mb = (int) get_option('dtpost_max_upload_mb', 10);
+	$server_bytes = wp_max_upload_size();
+	if ($server_bytes > 0 && $setting_mb * MB_IN_BYTES > $server_bytes) {
+		$problems[] = sprintf(
+			/* translators: 1: plugin setting in MB, 2: server limit, formatted */
+			__('Your file size limit is set to %1$dMB, but this server will not accept an upload larger than %2$s. The lower number is the one that applies — raising the setting alone will not help.', 'docxtowp'),
+			$setting_mb,
+			size_format($server_bytes)
+		);
+	}
+
+	if (empty($problems)) {
+		return array(
+			'label' => __('DocxToPost can convert documents', 'docxtowp'),
+			'status' => 'good',
+			'badge' => array('label' => __('Performance', 'docxtowp'), 'color' => 'blue'),
+			'description' => '<p>' . esc_html__('The extensions DocxToPost needs are installed, the upload directory is writable, and your file size limit is within what this server accepts.', 'docxtowp') . '</p>',
+			'test' => 'dtpost_requirements',
+		);
+	}
+
+	$list = '';
+	foreach ($problems as $problem) {
+		$list .= '<li>' . esc_html($problem) . '</li>';
+	}
+
+	return array(
+		'label' => __('DocxToPost cannot convert documents yet', 'docxtowp'),
+		'status' => 'critical',
+		'badge' => array('label' => __('Performance', 'docxtowp'), 'color' => 'blue'),
+		'description' => '<ul>' . $list . '</ul>',
+		'test' => 'dtpost_requirements',
+	);
+}
+
+// "Go Pro" link on the plugin's row on the Plugins screen.
+add_filter('plugin_action_links_' . plugin_basename(DTPOST_PLUGIN_FILE), 'dtpost_plugin_action_links');
+
+/**
+ * Adds a Go Pro link to the plugin's row on the Plugins screen.
+ *
+ * @param array<int|string,string> $links Existing action links.
+ * @return array<int|string,string>
+ */
+function dtpost_plugin_action_links(array $links): array
+{
+	$links[] = sprintf(
+		'<a href="%s" target="_blank" rel="noopener noreferrer" style="color:#2271b1;font-weight:600">%s</a>',
+		esc_url(dtpost_pro_url('plugins-row')),
+		esc_html__('Go Pro', 'docxtowp')
+	);
+
+	return $links;
+}
+
+/**
+ * The notices this plugin can show, in the order they are considered.
+ *
+ * Each is shown once, to one user, after a threshold of real use, and only on
+ * this plugin's own screens. At most one appears at a time.
+ *
+ * @return array<string,int> notice key => documents converted before it shows
+ */
+function dtpost_notice_thresholds(): array
+{
+	// Ordered by threshold, highest first: the most-earned message wins.
+	// Sorting the other way round would let someone who ignores the review
+	// nudge at 5 never reach the drip message at 10, since an undismissed
+	// notice simply reappears on the next page load.
+	return array(
+		'drip' => 10,
+		'review' => 5,
+		'bulk' => 3,
+	);
+}
+
+/**
+ * How many documents this user has converted.
+ */
+function dtpost_conversion_count(): int
+{
+	return (int) get_user_meta(get_current_user_id(), 'dtpost_conversion_count', true);
+}
+
+/**
+ * Whether this user has dismissed a given notice.
+ */
+function dtpost_notice_dismissed(string $key): bool
+{
+	$dismissed = (array) get_user_meta(get_current_user_id(), 'dtpost_dismissed_notices', true);
+	return in_array($key, $dismissed, true);
+}
+
+/**
+ * AJAX: remember that this user has dismissed a notice.
+ */
+function dtpost_ajax_dismiss_notice(): void
+{
+	check_ajax_referer('dtpost_nonce', 'nonce');
+
+	if (!is_user_logged_in()) {
+		wp_send_json_error(array('message' => __('Permission denied.', 'docxtowp')));
+	}
+
+	$key = sanitize_key($_POST['key'] ?? '');
+	if (!array_key_exists($key, dtpost_notice_thresholds())) {
+		wp_send_json_error(array('message' => __('Unknown notice.', 'docxtowp')));
+	}
+
+	$user_id = get_current_user_id();
+	$dismissed = (array) get_user_meta($user_id, 'dtpost_dismissed_notices', true);
+	$dismissed[] = $key;
+
+	update_user_meta($user_id, 'dtpost_dismissed_notices', array_values(array_unique($dismissed)));
+	wp_send_json_success();
+}
+
+/**
+ * Shows at most one contextual notice, on this plugin's screens only.
+ *
+ * Two rules keep this inside guideline 11, which asks that upgrade prompts be
+ * limited in scope and used sparingly: nothing renders anywhere except this
+ * plugin's own pages, and every notice is dismissible and stays dismissed.
+ * The thresholds mean a notice only ever appears to someone who has already
+ * hit the problem it describes.
+ */
+function dtpost_admin_notices(): void
+{
+	$page = isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if ('docxtowp' !== $page && strpos($page, 'dtpost-') !== 0) {
+		return;
+	}
+
+	$permissions = new DTPost_Permissions();
+	if (!$permissions->current_user_can_use()) {
+		return;
+	}
+
+	$count = dtpost_conversion_count();
+
+	foreach (dtpost_notice_thresholds() as $key => $threshold) {
+		if ($count < $threshold || dtpost_notice_dismissed($key)) {
+			continue;
+		}
+
+		dtpost_render_notice($key, $count);
+		return; // One at a time.
+	}
+}
+
+/**
+ * Renders one contextual notice.
+ */
+function dtpost_render_notice(string $key, int $count): void
+{
+	$review_url = 'https://wordpress.org/support/plugin/docxtowp/reviews/#new-post';
+
+	switch ($key) {
+		case 'review':
+			$body = sprintf(
+				/* translators: %d: number of documents the user has converted */
+				esc_html__('You have converted %d documents with DocxToPost. If it has saved you some copy-pasting, a short review helps other people find it.', 'docxtowp'),
+				$count
+			);
+			$cta = sprintf(
+				'<a href="%s" target="_blank" rel="noopener noreferrer" class="button button-primary">%s</a>',
+				esc_url($review_url),
+				esc_html__('Leave a review', 'docxtowp')
+			);
+			break;
+
+		case 'drip':
+			$body = sprintf(
+				/* translators: %d: number of documents the user has converted */
+				esc_html__('That is %d documents, one at a time. Pro imports up to 100 in a single pass and can drip-publish them on a schedule — one post per weekday, for example.', 'docxtowp'),
+				$count
+			);
+			$cta = sprintf(
+				'<a href="%s" target="_blank" rel="noopener noreferrer" class="button button-primary">%s</a>',
+				esc_url(dtpost_pro_url('notice-drip')),
+				esc_html__('See how it works', 'docxtowp')
+			);
+			break;
+
+		case 'bulk':
+		default:
+			$body = sprintf(
+				/* translators: %d: number of documents the user has converted */
+				esc_html__('%d documents so far, one upload at a time. Pro does up to 100 in one pass.', 'docxtowp'),
+				$count
+			);
+			$cta = sprintf(
+				'<a href="%s" target="_blank" rel="noopener noreferrer" class="button">%s</a>',
+				esc_url(dtpost_pro_url('notice-bulk')),
+				esc_html__('See bulk import', 'docxtowp')
+			);
+			break;
+	}
+	?>
+	<?php // Not .dtpost-notice — that class belongs to the inline error box on the preview screen. ?>
+	<div class="notice notice-info is-dismissible dtpost-usage-notice" data-dtpost-notice="<?php echo esc_attr($key); ?>">
+		<p><?php echo wp_kses_post($body); ?></p>
+		<p><?php echo wp_kses_post($cta); ?></p>
+	</div>
+	<?php
+}
+
+// Daily cron to clean temp dir. Scheduled in dtpost_activate(), not here —
+// a wp_next_scheduled() call at file scope runs on every request, front end
+// included, for something that needs to happen once.
+add_action('dtpost_cleanup_cron', 'dtpost_clean_temp_dir');
 
 /**
  * Register admin menu pages.
@@ -195,6 +622,19 @@ function dtpost_register_admin_menu(): void
 		'dtpost_render_preview_page'
 	);
 
+	// Named for the feature rather than filed under a generic "Upgrade",
+	// because "Bulk Import" is what someone with a folder of documents is
+	// actually looking for. The "(Pro)" suffix is what stops that being a
+	// promise the free plugin does not keep — see admin/bulk-page.php.
+	add_submenu_page(
+		'docxtowp',
+		__('Bulk Import', 'docxtowp'),
+		__('Bulk Import (Pro)', 'docxtowp'),
+		'upload_files',
+		'dtpost-bulk',
+		'dtpost_render_bulk_page'
+	);
+
 	add_submenu_page(
 		'docxtowp',
 		__('Settings', 'docxtowp'),
@@ -202,6 +642,15 @@ function dtpost_register_admin_menu(): void
 		'manage_options',
 		'dtpost-settings',
 		'dtpost_render_settings_page'
+	);
+
+	add_submenu_page(
+		'docxtowp',
+		__('Upgrade to Pro', 'docxtowp'),
+		__('Upgrade', 'docxtowp'),
+		'upload_files',
+		'dtpost-upgrade',
+		'dtpost_render_upgrade_page'
 	);
 }
 
@@ -252,6 +701,7 @@ function dtpost_enqueue_admin_assets(string $hook): void
 				'parsing' => __('Parsing document…', 'docxtowp'),
 				'publishing' => __('Publishing…', 'docxtowp'),
 				'confirm_publish' => __('Are you sure you want to publish this post?', 'docxtowp'),
+				'confirm_trash' => __('Move this post to the trash? You can restore it from the Trash afterwards.', 'docxtowp'),
 				'file_too_large' => __('File exceeds maximum allowed size.', 'docxtowp'),
 				'invalid_type' => __('Only .docx files are allowed.', 'docxtowp'),
 				'error' => __('An error occurred. Please try again.', 'docxtowp'),
@@ -285,6 +735,22 @@ function dtpost_render_preview_page(): void
 function dtpost_render_settings_page(): void
 {
 	require DTPOST_PLUGIN_DIR . 'admin/settings-page.php';
+}
+
+/**
+ * Render the upgrade page.
+ */
+function dtpost_render_upgrade_page(): void
+{
+	require DTPOST_PLUGIN_DIR . 'admin/upgrade-page.php';
+}
+
+/**
+ * Render the bulk import information page.
+ */
+function dtpost_render_bulk_page(): void
+{
+	require DTPOST_PLUGIN_DIR . 'admin/bulk-page.php';
 }
 
 // ---------------------------------------------------------------------------
@@ -466,7 +932,8 @@ function dtpost_ajax_upload_docx(): void
 			)
 		);
 	} catch (\Throwable $e) {
-		wp_send_json_error(array('message' => 'PHP Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine()));
+		dtpost_log_exception($e);
+		wp_send_json_error(array('message' => __('Something went wrong while processing the document. Please try again.', 'docxtowp')));
 	}
 }
 
@@ -495,12 +962,30 @@ function dtpost_ajax_publish_post(): void
 		$public_types = array_keys(get_post_types(array('public' => true)));
 		$post_type = in_array($requested_type, $public_types, true) ? $requested_type : 'post';
 
+		// Reaching the plugin is not the same as being allowed to create this
+		// post type. wp_insert_post() enforces no capabilities of its own, so
+		// the check has to happen here.
+		if (!$permissions->can_create($post_type)) {
+			wp_send_json_error(array('message' => __('You are not allowed to create content of this type.', 'docxtowp')));
+		}
+
 		// Validate status.
 		$allowed_statuses = array('publish', 'draft', 'private', 'pending');
 		$raw_status = sanitize_key($_POST['post_status'] ?? 'draft'); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$status = in_array($raw_status, $allowed_statuses, true) ? $raw_status : 'draft';
 
+		// Publishing and publishing privately both need the publish capability.
+		// Anyone without it gets a draft rather than an error, so the import
+		// they just waited for is not thrown away.
+		if (in_array($status, array('publish', 'private'), true) && !$permissions->can_publish($post_type)) {
+			$status = 'pending';
+		}
+
+		// Attributing the post to another user needs edit_others_posts.
 		$raw_author = isset($_POST['post_author']) ? absint($_POST['post_author']) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ($raw_author > 0 && $raw_author !== get_current_user_id() && !$permissions->can_set_author($post_type)) {
+			$raw_author = 0;
+		}
 		$data = array(
 			'post_type' => $post_type,
 			'title' => sanitize_text_field(wp_unslash($_POST['post_title'] ?? '')), // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -524,6 +1009,12 @@ function dtpost_ajax_publish_post(): void
 		// Clear session.
 		delete_transient($session_key);
 
+		// Count the conversion. This drives the contextual notices, and is the
+		// only thing the plugin records about how you use it — it never leaves
+		// the site.
+		$user_id = get_current_user_id();
+		update_user_meta($user_id, 'dtpost_conversion_count', dtpost_conversion_count() + 1);
+
 		wp_send_json_success(
 			array(
 				'post_id' => $post_id,
@@ -533,7 +1024,8 @@ function dtpost_ajax_publish_post(): void
 			)
 		);
 	} catch (\Throwable $e) {
-		wp_send_json_error(array('message' => 'PHP Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine()));
+		dtpost_log_exception($e);
+		wp_send_json_error(array('message' => __('Something went wrong while processing the document. Please try again.', 'docxtowp')));
 	}
 }
 
@@ -543,6 +1035,11 @@ function dtpost_ajax_publish_post(): void
 function dtpost_ajax_tag_search(): void
 {
 	check_ajax_referer('dtpost_nonce', 'nonce');
+
+	$permissions = new DTPost_Permissions();
+	if (!$permissions->current_user_can_use()) {
+		wp_send_json_error(array('message' => __('Permission denied.', 'docxtowp')));
+	}
 
 	$search = sanitize_text_field(wp_unslash($_GET['q'] ?? '')); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	$tags = get_tags(
@@ -584,11 +1081,24 @@ function dtpost_ajax_clear_temp(): void
 	$files = glob($temp_dir . '*') ?: array();
 	$cleared = 0;
 
+	// Leave the last hour alone. Sessions hold a two-hour transient pointing
+	// at these files, so deleting one out from under another editor breaks
+	// their import with no warning.
+	$cutoff = time() - HOUR_IN_SECONDS;
+
 	foreach ($files as $file) {
-		if (is_file($file) && basename($file) !== '.htaccess' && basename($file) !== 'index.php') {
-			wp_delete_file($file);
-			$cleared++;
+		if (!is_file($file)) {
+			continue;
 		}
+		$name = basename($file);
+		if ('.htaccess' === $name || 'index.php' === $name) {
+			continue;
+		}
+		if (filemtime($file) > $cutoff) {
+			continue;
+		}
+		wp_delete_file($file);
+		$cleared++;
 	}
 
 	wp_send_json_success(array('cleared' => $cleared));

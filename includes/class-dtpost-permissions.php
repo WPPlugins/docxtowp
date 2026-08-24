@@ -30,6 +30,50 @@ class DTPost_Permissions {
 	}
 
 	/**
+	 * Checks whether the current user may create a post of this type.
+	 *
+	 * current_user_can_use() only proves the user may reach the plugin at
+	 * all. It says nothing about the post type they asked for, so without
+	 * this an Author added to the allowed roles could create Pages.
+	 */
+	public function can_create( string $post_type ): bool {
+		$pto = get_post_type_object( $post_type );
+		if ( ! $pto ) {
+			return false;
+		}
+
+		$cap = $pto->cap->create_posts ?? 'edit_posts';
+		return current_user_can( $cap );
+	}
+
+	/**
+	 * Checks whether the current user may publish a post of this type,
+	 * rather than only save it as a draft.
+	 */
+	public function can_publish( string $post_type ): bool {
+		$pto = get_post_type_object( $post_type );
+		if ( ! $pto ) {
+			return false;
+		}
+
+		$cap = $pto->cap->publish_posts ?? 'publish_posts';
+		return current_user_can( $cap );
+	}
+
+	/**
+	 * Checks whether the current user may attribute a post to someone else.
+	 */
+	public function can_set_author( string $post_type ): bool {
+		$pto = get_post_type_object( $post_type );
+		if ( ! $pto ) {
+			return false;
+		}
+
+		$cap = $pto->cap->edit_others_posts ?? 'edit_others_posts';
+		return current_user_can( $cap );
+	}
+
+	/**
 	 * Returns all registered WordPress roles as an array.
 	 *
 	 * @return array<string, string> role_slug => display_name

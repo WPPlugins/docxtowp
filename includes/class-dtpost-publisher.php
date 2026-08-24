@@ -39,15 +39,26 @@ class DTPost_Publisher {
 			? $requested_status
 			: 'draft';
 
+		// Sanitise first, then add block delimiters. Doing it in this order
+		// keeps wp_kses_post() working on ordinary HTML, which is what it is
+		// built for, and leaves the delimiters we generate untouched.
+		$content = wp_kses_post( $data['content'] ?? '' );
+
+		if ( function_exists( 'dtpost_use_block_format' ) && dtpost_use_block_format( $post_type ) ) {
+			$content = DTPost_Blocks::serialize( $content );
+		}
+
+		// comment_status is deliberately absent: WordPress fills it from the
+		// site's default_comment_status option. Forcing 'open' turned comments
+		// back on for sites that had switched them off.
 		$post_arr = array(
-			'post_type'      => $post_type,
-			'post_title'     => sanitize_text_field( $data['title']   ?? '' ),
-			'post_content'   => wp_kses_post( $data['content']        ?? '' ),
-			'post_excerpt'   => sanitize_textarea_field( $data['excerpt'] ?? '' ),
-			'post_status'    => $status,
-			'post_author'    => absint( $data['author'] ?? get_current_user_id() ),
-			'post_name'      => sanitize_title( $data['slug'] ?? $data['title'] ?? '' ),
-			'comment_status' => 'open',
+			'post_type'    => $post_type,
+			'post_title'   => sanitize_text_field( $data['title']   ?? '' ),
+			'post_content' => $content,
+			'post_excerpt' => sanitize_textarea_field( $data['excerpt'] ?? '' ),
+			'post_status'  => $status,
+			'post_author'  => absint( $data['author'] ?? get_current_user_id() ),
+			'post_name'    => sanitize_title( $data['slug'] ?? $data['title'] ?? '' ),
 		);
 
 		// Categories (only applies to post types that support categories).
@@ -75,10 +86,9 @@ class DTPost_Publisher {
 			set_post_thumbnail( $post_id, $img_id );
 		}
 
-		// Fire publish hooks when status is publish.
-		if ( 'publish' === $status ) {
-			wp_publish_post( $post_id );
-		}
+		// No wp_publish_post() call here: wp_insert_post() has already set the
+		// status and fired the transition hooks, and core early-returns from
+		// wp_publish_post() for a post that is already published.
 
 		return $post_id;
 	}

@@ -29,6 +29,14 @@ class DTPost_Parser {
 	/** rId → filename map built from word/_rels/document.xml.rels */
 	private array $image_rids = [];
 
+	/**
+	 * numId → 'ol'|'ul', built from word/numbering.xml.
+	 *
+	 * Word gives bulleted and numbered lists the same paragraph style
+	 * (ListParagraph); only numbering.xml knows which is which.
+	 */
+	private array $num_formats = [];
+
 	// =========================================================================
 	// Public entry point
 	// =========================================================================
@@ -68,6 +76,7 @@ class DTPost_Parser {
 
 			// Process and upload any base64-encoded images from Mammoth output.
 			$content = $this->reattach_images( $content, $file_path );
+			$content = $this->finalise_alignment( $content );
 
 			return compact( 'title', 'content' );
 		} catch ( \Throwable $e ) {
@@ -89,8 +98,9 @@ class DTPost_Parser {
 			return new WP_Error( 'dtpost_corrupt', __( 'Could not open document. File may be corrupted.', 'docxtowp' ) );
 		}
 
-		$document_xml = $zip->getFromName( 'word/document.xml' );
-		$doc_rels_xml = $zip->getFromName( 'word/_rels/document.xml.rels' );
+		$document_xml  = $zip->getFromName( 'word/document.xml' );
+		$doc_rels_xml  = $zip->getFromName( 'word/_rels/document.xml.rels' );
+		$numbering_xml = $zip->getFromName( 'word/numbering.xml' );
 		$zip->close();
 
 		if ( false === $document_xml ) {
@@ -98,8 +108,9 @@ class DTPost_Parser {
 		}
 
 		// Build maps from rels file.
-		$link_map         = $this->build_link_map( $doc_rels_xml ?: '' );
-		$this->image_rids = $this->build_image_rid_map( $doc_rels_xml ?: '' );
+		$link_map          = $this->build_link_map( $doc_rels_xml ?: '' );
+		$this->image_rids  = $this->build_image_rid_map( $doc_rels_xml ?: '' );
+		$this->num_formats = $this->build_num_format_map( $numbering_xml ?: '' );
 
 		$html = $this->xml_to_html( $document_xml, $link_map );
 
@@ -113,6 +124,7 @@ class DTPost_Parser {
 
 		// Upload all embedded images from the DOCX to the WP Media Library.
 		$content = $this->reattach_images( $content, $file_path );
+		$content = $this->finalise_alignment( $content );
 
 		return compact( 'title', 'content' );
 	}
@@ -124,61 +136,202 @@ class DTPost_Parser {
 	private function xml_to_html( string $xml_str, array $link_map ): string {
 		libxml_use_internal_errors( true );
 		$dom = new DOMDocument();
-		if ( ! $dom->loadXML( $xml_str ) ) {
+		if ( ! $dom->loadXML( $xml_str, LIBXML_NONET ) ) {
+			// Retry in recovery mode. Recovery is the DOMDocument::$recover
+			// property — there is no LIBXML_RECOVER constant, and referencing
+			// one is a fatal Error on PHP 8.
 			$dom->recover = true;
-			$dom->loadXML( $xml_str, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_RECOVER );
+			$dom->loadXML( $xml_str, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET );
 		}
 		libxml_clear_errors();
 
 		$body_list = $dom->getElementsByTagNameNS( self::W_NS, 'body' );
 		if ( 0 === $body_list->length ) { return ''; }
 
-		$body      = $body_list->item( 0 );
-		$html      = '';
-		$list_open = false;
-		$list_tag  = 'ul';
+		$body = $body_list->item( 0 );
+		$html = '';
+
+		// Stack of currently open list tags, innermost last. Its depth is the
+		// nesting level, so a <w:ilvl> of 2 means a stack three deep.
+		$stack = [];
 
 		foreach ( $body->childNodes as $node ) {
 			if ( XML_ELEMENT_NODE !== $node->nodeType ) { continue; }
 			$local = $node->localName;
 
 			if ( 'p' === $local ) {
-				[ $tag, $inner ] = $this->parse_paragraph( $node, $link_map );
+				[ $tag, $inner, $attr ] = $this->parse_paragraph( $node, $link_map );
 
 				if ( 'li' === $tag ) {
-					if ( ! $list_open ) {
-						$list_tag  = $this->detect_list_type( $node );
-						$html     .= '<' . $list_tag . '>' . "\n";
-						$list_open = true;
+					$info   = $this->get_list_info( $node );
+					$target = $info['level'] + 1;
+
+					if ( empty( $stack ) ) {
+						$html   .= '<' . $info['tag'] . '>' . "\n";
+						$stack[] = $info['tag'];
+					} elseif ( $target > count( $stack ) ) {
+						// Going deeper. The parent <li> stays open so the
+						// nested list sits inside it, which is the only
+						// nesting HTML actually allows.
+						while ( count( $stack ) < $target ) {
+							$html   .= '<' . $info['tag'] . '>' . "\n";
+							$stack[] = $info['tag'];
+						}
+					} else {
+						$html .= '</li>' . "\n";
+						while ( count( $stack ) > $target ) {
+							$html .= '</' . array_pop( $stack ) . '>' . "\n";
+							$html .= '</li>' . "\n";
+						}
+						// A bulleted list turning into a numbered one (or the
+						// reverse) at the same level needs a new list element.
+						if ( $stack[ $target - 1 ] !== $info['tag'] ) {
+							$html   .= '</' . array_pop( $stack ) . '>' . "\n";
+							$html   .= '<' . $info['tag'] . '>' . "\n";
+							$stack[] = $info['tag'];
+						}
 					}
-					$html .= '<li>' . $inner . '</li>' . "\n";
+
+					// Left open — the next item, or close_lists(), ends it.
+					$html .= '<li>' . $inner;
 				} else {
-					if ( $list_open ) {
-						$html     .= '</' . $list_tag . '>' . "\n";
-						$list_open = false;
-					}
+					$html .= $this->close_lists( $stack );
+
 					// Images produce non-text inner — allow empty text inner for img-only paragraphs.
 					if ( $tag && ( '' !== trim( wp_strip_all_tags( $inner ) ) || '' !== trim( $inner ) ) ) {
-						$html .= '<' . $tag . '>' . $inner . '</' . $tag . '>' . "\n";
+						$html .= '<' . $tag . $attr . '>' . $inner . '</' . $tag . '>' . "\n";
 					}
 				}
 
 			} elseif ( 'tbl' === $local ) {
-				if ( $list_open ) {
-					$html     .= '</' . $list_tag . '>' . "\n";
-					$list_open = false;
-				}
+				$html .= $this->close_lists( $stack );
 				$html .= $this->parse_table( $node, $link_map );
 			}
 		}
 
-		if ( $list_open ) { $html .= '</' . $list_tag . '>' . "\n"; }
+		$html .= $this->close_lists( $stack );
 		return $html;
+	}
+
+	/**
+	 * Closes every open list, innermost first, along with the <li> each one
+	 * was nested inside. Empties the stack.
+	 *
+	 * @param array<int,string> $stack Open list tags, passed by reference.
+	 */
+	private function close_lists( array &$stack ): string {
+		$html = '';
+		while ( ! empty( $stack ) ) {
+			$html .= '</li>' . "\n";
+			$html .= '</' . array_pop( $stack ) . '>' . "\n";
+		}
+		return $html;
+	}
+
+	/**
+	 * Resolves a list paragraph's nesting level and whether it is ordered.
+	 *
+	 * @return array{level:int,tag:string}
+	 */
+	private function get_list_info( DOMElement $p ): array {
+		$level = 0;
+		$tag   = '';
+
+		$pPr = $p->getElementsByTagNameNS( self::W_NS, 'pPr' );
+		if ( $pPr->length > 0 ) {
+			$numPr = $pPr->item( 0 )->getElementsByTagNameNS( self::W_NS, 'numPr' );
+			if ( $numPr->length > 0 ) {
+				$ilvl = $numPr->item( 0 )->getElementsByTagNameNS( self::W_NS, 'ilvl' );
+				if ( $ilvl->length > 0 ) {
+					$level = (int) $this->w_val( $ilvl->item( 0 ) );
+				}
+
+				$num_id = $numPr->item( 0 )->getElementsByTagNameNS( self::W_NS, 'numId' );
+				if ( $num_id->length > 0 ) {
+					$id = $this->w_val( $num_id->item( 0 ) );
+					if ( '' !== $id && isset( $this->num_formats[ $id ] ) ) {
+						$levels = $this->num_formats[ $id ];
+						$tag    = $levels[ $level ] ?? ( $levels[0] ?? '' );
+					}
+				}
+			}
+		}
+
+		// No numbering.xml entry to go on — guess from the style name.
+		if ( '' === $tag ) {
+			$tag = $this->detect_list_type( $p );
+		}
+
+		// Word allows nine levels; anything beyond that is malformed.
+		return [
+			'level' => max( 0, min( $level, 8 ) ),
+			'tag'   => $tag,
+		];
+	}
+
+	/**
+	 * Reads a paragraph's alignment, if it is anything other than the default.
+	 *
+	 * @return string One of 'center', 'right', 'justify', or '' for left.
+	 */
+	private function get_paragraph_alignment( DOMElement $p ): string {
+		$pPr = $p->getElementsByTagNameNS( self::W_NS, 'pPr' );
+		if ( 0 === $pPr->length ) {
+			return '';
+		}
+
+		$jc = $pPr->item( 0 )->getElementsByTagNameNS( self::W_NS, 'jc' );
+		if ( 0 === $jc->length ) {
+			return '';
+		}
+
+		// Word writes 'both' for justified, and 'start'/'end' in newer files
+		// where older ones say 'left'/'right'.
+		switch ( strtolower( $this->w_val( $jc->item( 0 ) ) ) ) {
+			case 'center':
+				return 'center';
+			case 'right':
+			case 'end':
+				return 'right';
+			case 'both':
+			case 'distribute':
+				return 'justify';
+			default:
+				return '';
+		}
+	}
+
+	/**
+	 * Converts the alignment placeholder into the class WordPress themes style.
+	 *
+	 * Runs after clean_html(), which strips every class attribute in order to
+	 * discard Word's own.
+	 */
+	private function finalise_alignment( string $html ): string {
+		return (string) preg_replace(
+			'/ data-dtpost-align="(center|right|justify)"/i',
+			' class="has-text-align-$1"',
+			$html
+		);
+	}
+
+	/**
+	 * Reads a w:val attribute, whether or not the document declares the
+	 * wordprocessingml namespace properly.
+	 */
+	private function w_val( DOMElement $el ): string {
+		$v = $el->getAttributeNS( self::W_NS, 'val' );
+		if ( '' === $v ) {
+			$v = $el->getAttribute( 'w:val' );
+		}
+		return $v;
 	}
 
 	// ── Paragraph ──────────────────────────────────────────────────────────────
 
-	/** @return array{0:string,1:string} */
+	/**
+	 * @return array{0:string,1:string,2:string} tag, inner HTML, attributes
+	 */
 	private function parse_paragraph( DOMElement $p, array $link_map ): array {
 		$style = $this->get_paragraph_style( $p );
 		$inner = $this->get_paragraph_inner( $p, $link_map );
@@ -188,27 +341,39 @@ class DTPost_Parser {
 		$has_text = '' !== trim( wp_strip_all_tags( $inner ) );
 
 		if ( ! $has_img && ! $has_text ) {
-			return [ '', '' ];
+			return [ '', '', '' ];
 		}
 
-		if ( preg_match( '/^heading[\s_\-]?1$/i', $style ) ) { return [ 'h1', $inner ]; }
-		if ( preg_match( '/^heading[\s_\-]?2$/i', $style ) ) { return [ 'h2', $inner ]; }
-		if ( preg_match( '/^heading[\s_\-]?3$/i', $style ) ) { return [ 'h3', $inner ]; }
-		if ( preg_match( '/^heading[\s_\-]?4$/i', $style ) ) { return [ 'h4', $inner ]; }
-		if ( preg_match( '/^heading[\s_\-]?5$/i', $style ) ) { return [ 'h5', $inner ]; }
-		if ( preg_match( '/^heading[\s_\-]?6$/i', $style ) ) { return [ 'h6', $inner ]; }
+		// Alignment rides along as a data attribute rather than a class,
+		// because clean_html() strips class and style to get rid of Word's
+		// own. finalise_alignment() turns it into a real class afterwards.
+		$attr = '';
+		$align = $this->get_paragraph_alignment( $p );
+		if ( '' !== $align ) {
+			$attr = ' data-dtpost-align="' . esc_attr( $align ) . '"';
+		}
+
+		if ( preg_match( '/^heading[\s_\-]?([1-6])$/i', $style, $m ) ) {
+			return [ 'h' . $m[1], $inner, $attr ];
+		}
+
+		// Word's Quote and Intense Quote styles, plus the block-indent style
+		// older templates use for the same thing.
+		if ( preg_match( '/^(intense)?quote$/i', $style ) || 'blocktext' === strtolower( $style ) ) {
+			return [ 'blockquote', '<p>' . $inner . '</p>', $attr ];
+		}
 
 		if ( preg_match( '/^(list|listparagraph|listbullet|listnumber|listcontinue)/i', $style ) ) {
-			return [ 'li', $inner ];
+			return [ 'li', $inner, '' ];
 		}
 
 		$pPr = $p->getElementsByTagNameNS( self::W_NS, 'pPr' );
 		if ( $pPr->length > 0 && $pPr->item(0)->getElementsByTagNameNS( self::W_NS, 'numPr' )->length > 0 ) {
-			return [ 'li', $inner ];
+			return [ 'li', $inner, '' ];
 		}
 
 		// Image-only paragraph — wrap in <p> so it renders properly.
-		return [ 'p', $inner ];
+		return [ 'p', $inner, $attr ];
 	}
 
 	// ── Paragraph inner (runs + drawings) ─────────────────────────────────────
@@ -251,6 +416,8 @@ class DTPost_Parser {
 		$bold   = false;
 		$italic = false;
 		$under  = false;
+		$strike = false;
+		$vert   = '';
 		$img_html = '';
 
 		foreach ( $r->childNodes as $child ) {
@@ -270,9 +437,24 @@ class DTPost_Parser {
 				}
 				$u = $child->getElementsByTagNameNS( self::W_NS, 'u' );
 				if ( $u->length > 0 ) {
-					$uv    = $u->item(0)->getAttributeNS( self::W_NS, 'val' );
-					if ( '' === $uv ) { $uv = $u->item(0)->getAttribute( 'w:val' ); }
+					$uv    = $this->w_val( $u->item(0) );
 					$under = ( '' !== $uv && 'none' !== $uv );
+				}
+				$s = $child->getElementsByTagNameNS( self::W_NS, 'strike' );
+				if ( $s->length > 0 ) {
+					$v      = $this->w_val( $s->item(0) );
+					$strike = ( '' === $v || 'true' === $v || '1' === $v );
+				}
+				// Superscript and subscript — footnote markers, ™, chemical
+				// and mathematical notation all depend on these.
+				$va = $child->getElementsByTagNameNS( self::W_NS, 'vertAlign' );
+				if ( $va->length > 0 ) {
+					$v = $this->w_val( $va->item(0) );
+					if ( 'superscript' === $v ) {
+						$vert = 'sup';
+					} elseif ( 'subscript' === $v ) {
+						$vert = 'sub';
+					}
 				}
 			} elseif ( 't' === $local ) {
 				$text .= esc_html( $child->nodeValue );
@@ -289,8 +471,10 @@ class DTPost_Parser {
 			}
 		}
 
-		// Apply formatting to text.
+		// Apply formatting to text, innermost first.
 		if ( '' !== $text ) {
+			if ( '' !== $vert ) { $text = '<' . $vert . '>' . $text . '</' . $vert . '>'; }
+			if ( $strike ) { $text = '<s>' . $text . '</s>'; }
 			if ( $under  ) { $text = '<u>' . $text . '</u>'; }
 			if ( $italic ) { $text = '<em>' . $text . '</em>'; }
 			if ( $bold   ) { $text = '<strong>' . $text . '</strong>'; }
@@ -332,7 +516,7 @@ class DTPost_Parser {
 			$alt = $docPrs->item(0)->getAttribute( 'descr' );
 		}
 
-		return '<img data-docx-img="' . esc_attr( $filename ) . '" alt="' . esc_attr( $alt ) . '" style="max-width:100%;height:auto">';
+		return '<img data-docx-img="' . esc_attr( $filename ) . '" alt="' . esc_attr( $alt ) . '">';
 	}
 
 	// ── Pict (legacy VML) ──────────────────────────────────────────────────────
@@ -354,30 +538,77 @@ class DTPost_Parser {
 		}
 
 		$filename = $this->image_rids[ $rId ];
-		return '<img data-docx-img="' . esc_attr( $filename ) . '" alt="" style="max-width:100%;height:auto">';
+		return '<img data-docx-img="' . esc_attr( $filename ) . '" alt="">';
 	}
 
 	// ── Table ──────────────────────────────────────────────────────────────────
 
 	private function parse_table( DOMElement $tbl, array $link_map ): string {
-		$html = '<table style="border-collapse:collapse;width:100%">' . "\n";
 		$rows = $tbl->getElementsByTagNameNS( self::W_NS, 'tr' );
+
+		$head = '';
+		$body = '';
+
 		foreach ( $rows as $row ) {
-			$html  .= '<tr>';
-			$cells  = $row->getElementsByTagNameNS( self::W_NS, 'tc' );
+			$is_header = $this->is_header_row( $row );
+			$cell_tag  = $is_header ? 'th' : 'td';
+
+			$row_html = '<tr>';
+			$cells    = $row->getElementsByTagNameNS( self::W_NS, 'tc' );
 			foreach ( $cells as $cell ) {
 				$cell_html = '';
 				$paras     = $cell->getElementsByTagNameNS( self::W_NS, 'p' );
 				foreach ( $paras as $cp ) {
 					$inner = $this->get_paragraph_inner( $cp, $link_map );
-					if ( '' !== trim( $inner ) ) { $cell_html .= $inner . ' '; }
+					if ( '' !== trim( $inner ) ) {
+						$cell_html .= $inner . ' ';
+					}
 				}
-				$html .= '<td style="border:1px solid #dcdcde;padding:6px 8px">' . trim( $cell_html ) . '</td>';
+				$row_html .= '<' . $cell_tag . '>' . trim( $cell_html ) . '</' . $cell_tag . '>';
 			}
-			$html .= '</tr>' . "\n";
+			$row_html .= '</tr>' . "\n";
+
+			// Only a leading run of header rows becomes <thead>; a repeated
+			// header partway down a table is Word's page-break marker, not a
+			// second heading.
+			if ( $is_header && '' === $body ) {
+				$head .= $row_html;
+			} else {
+				$body .= $row_html;
+			}
+		}
+
+		$html = '<table>' . "\n";
+		if ( '' !== $head ) {
+			$html .= '<thead>' . "\n" . $head . '</thead>' . "\n";
+		}
+		if ( '' !== $body ) {
+			$html .= '<tbody>' . "\n" . $body . '</tbody>' . "\n";
 		}
 		$html .= '</table>' . "\n";
+
 		return $html;
+	}
+
+	/**
+	 * A row is a header row when Word marks it to repeat across pages
+	 * (<w:tblHeader/>), which is how "Header Row" in the table designer is
+	 * stored.
+	 */
+	private function is_header_row( DOMElement $row ): bool {
+		$trPr = $row->getElementsByTagNameNS( self::W_NS, 'trPr' );
+		if ( 0 === $trPr->length ) {
+			return false;
+		}
+
+		$flag = $trPr->item( 0 )->getElementsByTagNameNS( self::W_NS, 'tblHeader' );
+		if ( 0 === $flag->length ) {
+			return false;
+		}
+
+		// Present with no w:val means on; w:val="false"/"0" turns it off.
+		$v = $this->w_val( $flag->item( 0 ) );
+		return ( '' === $v || 'true' === $v || '1' === $v || 'on' === $v );
 	}
 
 	// =========================================================================
@@ -398,16 +629,29 @@ class DTPost_Parser {
 		$image_handler = new DTPost_Image();
 
 		// ── A. Collect all placeholder filenames from the HTML ──────────────
+		// filename => alt text. Word's own image description (<wp:docPr descr>)
+		// is already on the placeholder tag; keeping it here lets us put it on
+		// the Media Library attachment as well as in the post content.
 		$placeholders = [];
-		if ( preg_match_all( '/data-docx-img="([^"]+)"/i', $html, $matches ) ) {
-			$placeholders = array_unique( $matches[1] );
+		if ( preg_match_all( '/<img[^>]*data-docx-img="([^"]+)"[^>]*>/i', $html, $matches, PREG_SET_ORDER ) ) {
+			foreach ( $matches as $m ) {
+				$filename = $m[1];
+				if ( ! empty( $placeholders[ $filename ] ) ) {
+					continue;
+				}
+				$alt = '';
+				if ( preg_match( '/\salt="([^"]*)"/i', $m[0], $alt_match ) ) {
+					$alt = $alt_match[1];
+				}
+				$placeholders[ $filename ] = $alt;
+			}
 		}
 
 		// ── B & C. Open zip, upload, replace ────────────────────────────────
 		if ( ! empty( $placeholders ) && class_exists( 'ZipArchive' ) ) {
 			$zip = new ZipArchive();
 			if ( true === $zip->open( $file_path ) ) {
-				foreach ( $placeholders as $filename ) {
+				foreach ( $placeholders as $filename => $alt ) {
 					// The blob is at word/media/{filename} inside the zip.
 					$blob = $zip->getFromName( 'word/media/' . $filename );
 					if ( false === $blob ) {
@@ -430,16 +674,29 @@ class DTPost_Parser {
 						continue;
 					}
 
+					// Carry Word's image description onto the attachment, so the
+					// Media Library entry has alt text and not just this post.
+					if ( '' !== $alt ) {
+						update_post_meta(
+							$attach_id,
+							'_wp_attachment_image_alt',
+							sanitize_text_field( wp_specialchars_decode( $alt, ENT_QUOTES ) )
+						);
+					}
+
 					$url = wp_get_attachment_url( $attach_id );
 					if ( ! $url ) {
 						continue;
 					}
 
 					// Replace the placeholder attribute with a real src URL.
-					// The <img> tag already has all other attributes set by parse_drawing.
+					// The <img> tag already has all other attributes set by
+					// parse_drawing. The sizing style goes on here rather than
+					// there because clean_html() — which runs before this —
+					// strips every style attribute to get rid of Word's own.
 					$html = preg_replace(
 						'/data-docx-img="' . preg_quote( $filename, '/' ) . '"/i',
-						'src="' . esc_url( $url ) . '"',
+						'src="' . esc_url( $url ) . '" style="max-width:100%;height:auto"',
 						$html
 					);
 				}
@@ -541,6 +798,85 @@ class DTPost_Parser {
 
 	private function detect_list_type( DOMElement $p ): string {
 		return preg_match( '/number|num|ordered/i', $this->get_paragraph_style( $p ) ) ? 'ol' : 'ul';
+	}
+
+	/**
+	 * Builds numId → [ level => 'ol'|'ul' ] from word/numbering.xml.
+	 *
+	 * Word gives bulleted and numbered lists the same paragraph style —
+	 * ListParagraph — so the style name cannot tell them apart. Only
+	 * numbering.xml can: numId → abstractNumId → the level's w:numFmt.
+	 *
+	 * @return array<string,array<int,string>>
+	 */
+	private function build_num_format_map( string $xml ): array {
+		if ( '' === trim( $xml ) ) {
+			return [];
+		}
+
+		libxml_use_internal_errors( true );
+		$dom = new DOMDocument();
+		if ( ! $dom->loadXML( $xml, LIBXML_NONET ) ) {
+			libxml_clear_errors();
+			return [];
+		}
+		libxml_clear_errors();
+
+		// abstractNumId → [ level => tag ]
+		$abstract = [];
+		foreach ( $dom->getElementsByTagNameNS( self::W_NS, 'abstractNum' ) as $an ) {
+			$aid = $an->getAttributeNS( self::W_NS, 'abstractNumId' );
+			if ( '' === $aid ) {
+				$aid = $an->getAttribute( 'w:abstractNumId' );
+			}
+			if ( '' === $aid ) {
+				continue;
+			}
+
+			$levels = [];
+			foreach ( $an->getElementsByTagNameNS( self::W_NS, 'lvl' ) as $lvl ) {
+				$ilvl = $lvl->getAttributeNS( self::W_NS, 'ilvl' );
+				if ( '' === $ilvl ) {
+					$ilvl = $lvl->getAttribute( 'w:ilvl' );
+				}
+
+				$fmt_nodes = $lvl->getElementsByTagNameNS( self::W_NS, 'numFmt' );
+				if ( 0 === $fmt_nodes->length ) {
+					continue;
+				}
+
+				$fmt = $this->w_val( $fmt_nodes->item( 0 ) );
+				// Everything that is not a bullet counts as ordered: decimal,
+				// lowerLetter, upperRoman and the rest all render as <ol>.
+				$levels[ (int) $ilvl ] = ( 'bullet' === $fmt || 'none' === $fmt || '' === $fmt ) ? 'ul' : 'ol';
+			}
+
+			$abstract[ $aid ] = $levels;
+		}
+
+		// numId → abstractNumId → the level map above.
+		$map = [];
+		foreach ( $dom->getElementsByTagNameNS( self::W_NS, 'num' ) as $num ) {
+			$nid = $num->getAttributeNS( self::W_NS, 'numId' );
+			if ( '' === $nid ) {
+				$nid = $num->getAttribute( 'w:numId' );
+			}
+			if ( '' === $nid ) {
+				continue;
+			}
+
+			$ref = $num->getElementsByTagNameNS( self::W_NS, 'abstractNumId' );
+			if ( 0 === $ref->length ) {
+				continue;
+			}
+
+			$aid = $this->w_val( $ref->item( 0 ) );
+			if ( isset( $abstract[ $aid ] ) ) {
+				$map[ $nid ] = $abstract[ $aid ];
+			}
+		}
+
+		return $map;
 	}
 
 	private function clean_html( string $html ): string {

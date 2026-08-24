@@ -14,11 +14,18 @@ $options = array(
 	'dtpost_default_category',
 	'dtpost_default_status',
 	'dtpost_max_upload_mb',
+	'dtpost_content_format',
 	'dtpost_allowed_roles',
 );
 
 foreach ( $options as $option ) {
 	delete_option( $option );
+}
+
+// Remove per-user state: the conversion counter and dismissed notices.
+if ( function_exists( 'delete_metadata' ) ) {
+	delete_metadata( 'user', 0, 'dtpost_conversion_count', '', true );
+	delete_metadata( 'user', 0, 'dtpost_dismissed_notices', '', true );
 }
 
 // Remove temp directory — use wp_upload_dir() for dynamic path.

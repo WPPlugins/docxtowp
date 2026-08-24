@@ -13,8 +13,10 @@ $has_session = (bool) get_transient( 'dtpost_session_' . get_current_user_id() )
 <div class="wrap">
 <div class="dtpost-upload-wrap">
 
-	<h1 style="margin-bottom:6px"><?php esc_html_e( 'DocxToPost', 'docxtowp' ); ?></h1>
-	<p class="description" style="margin-bottom:18px"><?php esc_html_e( 'Convert DOCX to a WordPress post, page, or custom post type in seconds — no copy-paste', 'docxtowp' ); ?></p>
+	<div class="dtpost-page-title">
+		<h1><?php esc_html_e( 'DocxToPost', 'docxtowp' ); ?></h1>
+		<p><?php esc_html_e( 'Convert DOCX to a post, page or custom post type — no copy-paste', 'docxtowp' ); ?></p>
+	</div>
 
 	<?php if ( $has_session ) : ?>
 	<div class="notice notice-info inline">
@@ -86,32 +88,7 @@ $has_session = (bool) get_transient( 'dtpost_session_' . get_current_user_id() )
 				</ol>
 			</div>
 
-			<div class="dtpost-info-box" style="margin-top:20px; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); color: #fff; padding: 20px; border-radius: 12px; border: 1px solid #334155;">
-				<h3 style="color:#fff; margin-top:0; display:flex; align-items:center;">
-					<span style="margin-right:8px;">🚀</span> <?php esc_html_e( 'DocxToPost Pro', 'docxtowp' ); ?>
-				</h3>
-				<p style="color: #cbd5e1; font-size:13px;"><?php esc_html_e( 'Unlock advanced automation for high-volume content publishing.', 'docxtowp' ); ?></p>
-				<ul style="margin: 15px 0; padding: 0; list-style: none;">
-					<li style="margin-bottom:8px; font-size:13px; display:flex; align-items:start;">
-						<span style="color:#22c55e; margin-right:8px;">✔</span> <?php esc_html_e( 'Unlimited file size', 'docxtowp' ); ?>
-					</li>
-					<li style="margin-bottom:8px; font-size:13px; display:flex; align-items:start;">
-						<span style="color:#22c55e; margin-right:8px;">✔</span> <?php esc_html_e( 'SEO Automation (Yoast / Rank Math)', 'docxtowp' ); ?>
-					</li>
-					<li style="margin-bottom:8px; font-size:13px; display:flex; align-items:start;">
-						<span style="color:#22c55e; margin-right:8px;">✔</span> <?php esc_html_e( 'Bulk import multiple DOCX files at once', 'docxtowp' ); ?>
-					</li>
-					<li style="margin-bottom:8px; font-size:13px; display:flex; align-items:start;">
-						<span style="color:#22c55e; margin-right:8px;">✔</span> <?php esc_html_e( 'Full Activity Logs & conversion history', 'docxtowp' ); ?>
-					</li>
-					<li style="margin-bottom:8px; font-size:13px; display:flex; align-items:start;">
-						<span style="color:#22c55e; margin-right:8px;">✔</span> <?php esc_html_e( 'Priority email support', 'docxtowp' ); ?>
-					</li>
-				</ul>
-				<a href="https://docxtowp.com" target="_blank" class="dtpost-btn dtpost-btn-primary" style="width:100%; text-align:center; box-sizing:border-box; background:#3b82f6; color:#fff; border:none; padding:10px; display:block; text-decoration:none; border-radius:6px;">
-					<?php esc_html_e( 'Upgrade to Pro', 'docxtowp' ); ?>
-				</a>
-			</div>
+			<?php dtpost_render_pro_card( 'upload-sidebar' ); ?>
 		</div>
 	</div>
 

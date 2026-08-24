@@ -820,22 +820,25 @@
 }
 
 /* ── Success screen ──────────────────────────────────────────────────────── */
+/* Column, not row. As a row the follow-up cards below became flex siblings
+   of the success card and sat beside it. */
 .dtpost-success-wrap {
 	display: flex;
+	flex-direction: column;
 	align-items: center;
-	justify-content: center;
-	min-height: 400px;
-	padding: 40px 20px;
+	gap: 14px;
+	padding: 40px 20px 60px;
 }
 
 .dtpost-success-card {
 	background: #fff;
 	border: 1px solid #dcdcde;
 	border-radius: 8px;
-	padding: 48px 40px;
+	padding: 40px 40px 36px;
 	text-align: center;
-	max-width: 480px;
+	max-width: 520px;
 	width: 100%;
+	box-sizing: border-box;
 }
 
 .dtpost-success-icon {
@@ -1353,4 +1356,426 @@
 /* ── Misc ────────────────────────────────────────────────────────────────── */
 .dtpost-hidden {
 	display: none !important;
+}
+/* ── Pro card ──────────────────────────────────────────────────────────────
+   Informational upsell shown on the plugin's own screens. Dismissible per
+   user; see dtpost_render_pro_card().                                      */
+
+.dtpost-pro-card {
+	margin-top: 20px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-top: 3px solid #2271b1;
+	border-radius: 4px;
+	padding: 18px 20px 16px;
+}
+
+.dtpost-pro-card__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 4px;
+}
+
+.dtpost-pro-card__badge {
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+	color: #fff;
+	background: #2271b1;
+	padding: 2px 7px;
+	border-radius: 3px;
+	flex: none;
+}
+
+.dtpost-pro-card__head h3 {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.35;
+	color: #1d2327;
+}
+
+.dtpost-pro-card__list {
+	margin: 14px 0 16px;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 11px;
+}
+
+.dtpost-pro-card__list li {
+	margin: 0;
+	font-size: 12.5px;
+	line-height: 1.5;
+	padding-left: 20px;
+	position: relative;
+	color: #50575e;
+}
+
+.dtpost-pro-card__list li::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 6px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #2271b1;
+	opacity: .35;
+}
+
+.dtpost-pro-card__list strong {
+	display: block;
+	color: #1d2327;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.dtpost-pro-card__cta {
+	display: block;
+	text-align: center;
+	box-sizing: border-box;
+	width: 100%;
+	padding: 9px 12px;
+	background: #2271b1;
+	color: #fff;
+	border-radius: 3px;
+	text-decoration: none;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.dtpost-pro-card__cta:hover,
+.dtpost-pro-card__cta:focus {
+	background: #135e96;
+	color: #fff;
+}
+
+
+
+/* ── Upgrade page ──────────────────────────────────────────────────────────
+   Informational page describing Pro. See admin/upgrade-page.php.          */
+
+.dtpost-upgrade-wrap {
+	max-width: 1000px;
+}
+
+.dtpost-upgrade__standfirst {
+	font-size: 15px;
+	line-height: 1.6;
+	color: #50575e;
+	max-width: 60em;
+	margin: 4px 0 0;
+}
+
+.dtpost-upgrade__context {
+	display: inline-block;
+	margin: 14px 0 0;
+	padding: 7px 12px;
+	background: #f0f6fc;
+	border-left: 3px solid #2271b1;
+	font-size: 13px;
+	color: #1d2327;
+}
+
+.dtpost-upgrade__pillars {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+	gap: 18px;
+	margin: 26px 0 0;
+}
+
+.dtpost-upgrade__pillar {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-top: 3px solid #2271b1;
+	border-radius: 4px;
+	padding: 18px 20px 20px;
+}
+
+.dtpost-upgrade__pillar h2 {
+	margin: 0;
+	font-size: 16px;
+	line-height: 1.3;
+	color: #1d2327;
+}
+
+.dtpost-upgrade__lead {
+	margin: 6px 0 12px;
+	font-size: 13.5px;
+	color: #1d2327;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+.dtpost-upgrade__pillar ul,
+.dtpost-upgrade__also ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+}
+
+.dtpost-upgrade__pillar li,
+.dtpost-upgrade__also li {
+	margin: 0;
+	font-size: 12.5px;
+	line-height: 1.55;
+	color: #50575e;
+	padding-left: 18px;
+	position: relative;
+}
+
+.dtpost-upgrade__pillar li::before,
+.dtpost-upgrade__also li::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 7px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #2271b1;
+	opacity: .4;
+}
+
+.dtpost-upgrade__also {
+	margin-top: 26px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	padding: 18px 20px 20px;
+}
+
+.dtpost-upgrade__also h2 {
+	margin: 0 0 14px;
+	font-size: 15px;
+	color: #1d2327;
+}
+
+.dtpost-upgrade__also ul {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 9px 24px;
+}
+
+.dtpost-upgrade__cta {
+	margin-top: 26px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	padding: 26px 24px;
+	text-align: center;
+}
+
+.dtpost-upgrade__cta h2 {
+	margin: 0 0 6px;
+	font-size: 18px;
+	color: #1d2327;
+}
+
+.dtpost-upgrade__cta p {
+	margin: 0 0 18px;
+	color: #50575e;
+	font-size: 13.5px;
+}
+
+.dtpost-upgrade__note {
+	margin-top: 18px;
+	font-size: 12.5px;
+	color: #787c82;
+	max-width: 60em;
+}
+
+.dtpost-usage-notice p:first-child {
+	font-size: 13.5px;
+}
+
+
+
+
+.dtpost-duplicate-warning { margin: 0 0 16px; }
+
+/* ── Pro feature banner ────────────────────────────────────────────────────
+   Sits at the top of a page describing a feature the free plugin does not
+   have, so nobody reads three paragraphs before working that out.        */
+
+.dtpost-pro-banner {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	margin: 12px 0 20px;
+	padding: 14px 16px;
+	background: #f0f6fc;
+	border: 1px solid #c5d9ed;
+	border-radius: 4px;
+	max-width: 1000px;
+}
+
+.dtpost-pro-banner .dtpost-pro-card__badge {
+	margin-top: 2px;
+}
+
+.dtpost-pro-banner p {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #1d2327;
+}
+
+.dtpost-upgrade__pillars--two {
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.dtpost-upgrade__pillars--two .dtpost-upgrade__pillar p {
+	margin: 6px 0 0;
+	font-size: 12.5px;
+	line-height: 1.6;
+	color: #50575e;
+}
+
+/* ── Success-screen follow-up cards ────────────────────────────────────────
+   Stacked under the success card: undo first, then the Pro hook. Same
+   width as the card above them so the column reads as one thing.        */
+
+.dtpost-followup {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	width: 100%;
+	max-width: 520px;
+	box-sizing: border-box;
+	padding: 16px 18px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+}
+
+.dtpost-followup__icon {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+}
+
+.dtpost-followup__icon--danger {
+	background: #fcf0f1;
+	color: #b32d2e;
+}
+
+.dtpost-followup__icon--pro {
+	background: #f0f6fc;
+	color: #2271b1;
+}
+
+.dtpost-followup__body {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.dtpost-followup__body strong {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: #1d2327;
+	line-height: 1.4;
+}
+
+.dtpost-followup__body span {
+	font-size: 12.5px;
+	color: #646970;
+	line-height: 1.5;
+}
+
+.dtpost-followup .dtpost-btn {
+	flex: none;
+}
+
+.dtpost-followup--pro {
+	border-color: #c5d9ed;
+	background: #fbfdff;
+}
+
+/* Destructive action — outlined rather than filled, because this sits one
+   click from deleting the thing the user just made. */
+.dtpost-btn-danger {
+	background: #fff;
+	border: 1px solid #d63638;
+	color: #b32d2e;
+}
+
+.dtpost-btn-danger:hover,
+.dtpost-btn-danger:focus {
+	background: #d63638;
+	border-color: #d63638;
+	color: #fff;
+}
+
+.dtpost-btn-danger[disabled] {
+	opacity: .55;
+	cursor: default;
+	background: #fff;
+	color: #b32d2e;
+}
+
+@media (max-width: 600px) {
+	.dtpost-followup {
+		flex-wrap: wrap;
+	}
+
+	.dtpost-followup__body {
+		flex-basis: calc(100% - 50px);
+	}
+
+	.dtpost-followup .dtpost-btn {
+		width: 100%;
+		justify-content: center;
+	}
+}
+
+/* ── Page title with an inline tagline ─────────────────────────────────────
+   The tagline sits on the same line as the heading, separated by a rule,
+   and drops below it when there is no room.                             */
+
+.dtpost-page-title {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 0 0 18px;
+}
+
+.dtpost-page-title h1 {
+	margin: 0;
+	padding: 0;
+	font-size: 23px;
+	font-weight: 400;
+	line-height: 1.3;
+	color: #1d2327;
+}
+
+.dtpost-page-title p {
+	margin: 0;
+	padding: 0 0 0 12px;
+	border-left: 1px solid #dcdcde;
+	font-size: 13px;
+	line-height: 1.4;
+	color: #646970;
+}
+
+@media (max-width: 782px) {
+	.dtpost-page-title p {
+		padding-left: 0;
+		border-left: 0;
+		flex-basis: 100%;
+	}
 }

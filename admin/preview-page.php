@@ -14,6 +14,33 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 	$post     = get_post( $post_id );
 	$status   = $post ? get_post_status_object( $post->post_status ) : null;
 	$pt_obj   = $post ? get_post_type_object( $post->post_type ) : null;
+
+	// The heading has to match what actually happened. It said "Published
+	// successfully!" for every outcome, including a draft — directly above a
+	// chip reading "Draft".
+	$type_label = $pt_obj ? $pt_obj->labels->singular_name : __( 'Post', 'docxtowp' );
+	switch ( $post ? $post->post_status : '' ) {
+		case 'publish':
+			/* translators: %s: post type name, e.g. Post or Page */
+			$headline = sprintf( __( '%s published', 'docxtowp' ), $type_label );
+			break;
+		case 'private':
+			/* translators: %s: post type name, e.g. Post or Page */
+			$headline = sprintf( __( '%s published privately', 'docxtowp' ), $type_label );
+			break;
+		case 'pending':
+			$headline = __( 'Submitted for review', 'docxtowp' );
+			break;
+		case 'future':
+			$headline = __( 'Scheduled', 'docxtowp' );
+			break;
+		case 'draft':
+			$headline = __( 'Saved as a draft', 'docxtowp' );
+			break;
+		default:
+			/* translators: %s: post type name, e.g. Post or Page */
+			$headline = sprintf( __( '%s created', 'docxtowp' ), $type_label );
+	}
 	?>
 	<div class="wrap">
 		<div class="dtpost-success-wrap">
@@ -21,7 +48,7 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 				<div class="dtpost-success-icon">
 					<svg width="48" height="48" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="24" fill="#00a32a" opacity=".12"/><circle cx="24" cy="24" r="18" fill="#00a32a" opacity=".2"/><path d="M15 24.5l6.5 6.5L33 18" stroke="#00a32a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
 				</div>
-				<h2><?php esc_html_e( 'Published successfully!', 'docxtowp' ); ?></h2>
+				<h2><?php echo esc_html( $headline ); ?></h2>
 				<p class="dtpost-success-title"><?php echo $post ? esc_html( get_the_title( $post ) ) : esc_html__( 'Post created', 'docxtowp' ); ?></p>
 				<?php if ( $status ) : ?>
 				<div class="dtpost-success-meta">
@@ -33,19 +60,55 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 					<?php if ( $post && 'publish' === $post->post_status ) : ?>
 					<a href="<?php echo esc_url( get_permalink( $post_id ) ); ?>" target="_blank" class="dtpost-btn dtpost-btn-primary">
 						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-						<?php esc_html_e( 'View Post', 'docxtowp' ); ?>
+						<?php esc_html_e( 'View', 'docxtowp' ); ?>
+					</a>
+					<?php elseif ( $post ) : ?>
+					<?php // Nothing here previously, so a draft had no way to see the result. ?>
+					<a href="<?php echo esc_url( get_preview_post_link( $post_id ) ); ?>" target="_blank" class="dtpost-btn dtpost-btn-primary">
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+						<?php esc_html_e( 'Preview', 'docxtowp' ); ?>
 					</a>
 					<?php endif; ?>
 					<a href="<?php echo esc_url( (string) get_edit_post_link( $post_id ) ); ?>" class="dtpost-btn dtpost-btn-secondary">
 						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
 						<?php esc_html_e( 'Edit in WordPress', 'docxtowp' ); ?>
 					</a>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtopost' ) ); ?>" class="dtpost-btn dtpost-btn-ghost">
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtowp' ) ); ?>" class="dtpost-btn dtpost-btn-ghost">
 						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
 						<?php esc_html_e( 'Upload Another', 'docxtowp' ); ?>
 					</a>
 				</div>
 			</div>
+
+			<?php if ( $post && current_user_can( 'delete_post', $post_id ) ) : ?>
+			<div class="dtpost-followup dtpost-followup--undo">
+				<span class="dtpost-followup__icon dtpost-followup__icon--danger" aria-hidden="true">
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+				</span>
+				<div class="dtpost-followup__body">
+					<strong><?php esc_html_e( 'Not what you expected?', 'docxtowp' ); ?></strong>
+					<span><?php esc_html_e( 'Move it to the trash. You can restore it from there afterwards.', 'docxtowp' ); ?></span>
+				</div>
+				<button type="button" class="dtpost-btn dtpost-btn-danger" data-dtpost-trash="<?php echo esc_attr( $post_id ); ?>">
+					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+					<?php esc_html_e( 'Move to trash', 'docxtowp' ); ?>
+				</button>
+			</div>
+			<?php endif; ?>
+
+			<div class="dtpost-followup dtpost-followup--pro">
+				<span class="dtpost-followup__icon dtpost-followup__icon--pro" aria-hidden="true">
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+				</span>
+				<div class="dtpost-followup__body">
+					<strong><?php esc_html_e( 'Got a folder of these?', 'docxtowp' ); ?></strong>
+					<span><?php esc_html_e( 'Pro imports up to 100 documents in one pass and can drip-publish them on a schedule.', 'docxtowp' ); ?></span>
+				</div>
+				<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=dtpost-bulk' ) ); ?>">
+					<?php esc_html_e( 'See how', 'docxtowp' ); ?>
+				</a>
+			</div>
+
 		</div>
 	</div>
 	<?php
@@ -61,7 +124,7 @@ if ( ! $session ) {
 	<div class="wrap"><h1><?php esc_html_e( 'DocxToPost', 'docxtowp' ); ?></h1>
 	<div class="notice notice-warning inline"><p>
 		<?php esc_html_e( 'No document session found.', 'docxtowp' ); ?>
-		<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtopost' ) ); ?>"><?php esc_html_e( '← Upload a document first', 'docxtowp' ); ?></a>
+		<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtowp' ) ); ?>"><?php esc_html_e( '← Upload a document first', 'docxtowp' ); ?></a>
 	</p></div></div>
 	<?php
 	return;
@@ -122,11 +185,43 @@ $status_options = array(
 				<?php echo esc_html( $original_name ); ?>
 			</span>
 		</div>
-		<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtopost' ) ); ?>" class="dtpost-btn dtpost-btn-ghost dtpost-btn-sm">
+		<a href="<?php echo esc_url( admin_url( 'admin.php?page=docxtowp' ) ); ?>" class="dtpost-btn dtpost-btn-ghost dtpost-btn-sm">
 			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
 			<?php esc_html_e( 'Upload New', 'docxtowp' ); ?>
 		</a>
 	</div>
+
+	<?php
+	// Warn about an existing post with this title. Advisory only — importing
+	// the same document twice is a legitimate thing to do, so this never
+	// blocks. Pro is what turns this into an actual skip/update policy.
+	// Not get_page_by_title() — deprecated in WordPress 6.2.
+	$duplicate_query = new WP_Query(
+		array(
+			'post_type'              => $default_post_type,
+			'title'                  => $post_title,
+			'post_status'            => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+			'posts_per_page'         => 1,
+			'no_found_rows'          => true,
+			'ignore_sticky_posts'    => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		)
+	);
+	$duplicate = $duplicate_query->have_posts() ? $duplicate_query->posts[0] : null;
+
+	if ( $duplicate instanceof WP_Post ) :
+		?>
+	<div class="notice notice-warning inline dtpost-duplicate-warning">
+		<p>
+			<?php esc_html_e( 'A post with this title already exists.', 'docxtowp' ); ?>
+			<a href="<?php echo esc_url( (string) get_edit_post_link( $duplicate->ID ) ); ?>" target="_blank" rel="noopener noreferrer">
+				<?php esc_html_e( 'View the existing one', 'docxtowp' ); ?>
+			</a>
+			<?php esc_html_e( '— publishing here creates a second post rather than replacing it.', 'docxtowp' ); ?>
+		</p>
+	</div>
+	<?php endif; ?>
 
 	<!-- Global error notice -->
 	<div id="dtpost-notice" class="dtpost-notice dtpost-notice-error" style="display:none">

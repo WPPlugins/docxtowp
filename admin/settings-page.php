@@ -19,6 +19,11 @@ if ( isset( $_POST['dtpost_settings_nonce'] ) && wp_verify_nonce( sanitize_key( 
 	$new_post_type       = in_array( $new_post_type, $public_types, true ) ? $new_post_type : 'post';
 	update_option( 'dtpost_default_post_type', $new_post_type );
 
+	// Save content format.
+	$allowed_formats = array( 'auto', 'blocks', 'classic' );
+	$new_format      = sanitize_key( $_POST['dtpost_content_format'] ?? 'auto' );
+	update_option( 'dtpost_content_format', in_array( $new_format, $allowed_formats, true ) ? $new_format : 'auto' );
+
 	// Save default category.
 	update_option( 'dtpost_default_category', absint( $_POST['dtpost_default_category'] ?? 1 ) );
 
@@ -46,6 +51,7 @@ $categories    = get_categories( array( 'hide_empty' => false ) );
 // Build public post types list.
 $public_post_types   = get_post_types( array( 'public' => true ), 'objects' );
 $resolved_post_type  = (string) get_option( 'dtpost_default_post_type', 'post' );
+$resolved_format     = (string) get_option( 'dtpost_content_format', 'auto' );
 $resolved_default_cat    = (int) get_option( 'dtpost_default_category', (int) get_option( 'default_category', 1 ) );
 $resolved_default_status = (string) get_option( 'dtpost_default_status', 'draft' );
 $resolved_max_mb         = (int) get_option( 'dtpost_max_upload_mb', 10 );
@@ -106,6 +112,25 @@ $status_options = array(
 					<?php endforeach; ?>
 				</select>
 				<p class="description"><?php esc_html_e( 'Select the default post type for converted documents.', 'docxtowp' ); ?></p>
+			</td>
+		</tr>
+		<tr>
+			<th><label for="dtpost_content_format"><?php esc_html_e( 'Content Format', 'docxtowp' ); ?></label></th>
+			<td>
+				<select id="dtpost_content_format" name="dtpost_content_format">
+					<option value="auto" <?php selected( 'auto', $resolved_format ); ?>>
+						<?php esc_html_e( 'Match the editor (recommended)', 'docxtowp' ); ?>
+					</option>
+					<option value="blocks" <?php selected( 'blocks', $resolved_format ); ?>>
+						<?php esc_html_e( 'Always block editor', 'docxtowp' ); ?>
+					</option>
+					<option value="classic" <?php selected( 'classic', $resolved_format ); ?>>
+						<?php esc_html_e( 'Always classic HTML', 'docxtowp' ); ?>
+					</option>
+				</select>
+				<p class="description">
+					<?php esc_html_e( 'Block editor output creates real paragraph, heading, list, image and table blocks you can edit individually. Classic HTML puts the whole document in one block. "Match the editor" picks whichever the post type already uses.', 'docxtowp' ); ?>
+				</p>
 			</td>
 		</tr>
 		<tr>
