@@ -96,7 +96,7 @@ $capabilities = array(
 	</section>
 
 	<section class="dtpost-upgrade__cta">
-		<h2><?php esc_html_e( 'One-time purchase, no subscription', 'docxtowp' ); ?></h2>
+		<h2><?php esc_html_e( 'Scheduling is a Pro feature', 'docxtowp' ); ?></h2>
 		<p><?php esc_html_e( 'Pricing, the full feature list and the changelog are on the site.', 'docxtowp' ); ?></p>
 		<a class="button button-primary button-hero" href="<?php echo esc_url( dtpost_pro_url( 'bulk-teaser' ) ); ?>" target="_blank" rel="noopener noreferrer">
 			<?php esc_html_e( 'See pricing and features', 'docxtowp' ); ?>

@@ -101,8 +101,8 @@ $also = array(
 	</section>
 
 	<section class="dtpost-upgrade__cta">
-		<h2><?php esc_html_e( 'Everything here is a one-time purchase', 'docxtowp' ); ?></h2>
-		<p><?php esc_html_e( 'No subscription. Pricing, a full feature comparison and the changelog are all on the site.', 'docxtowp' ); ?></p>
+		<h2><?php esc_html_e( 'Everything here comes with Pro', 'docxtowp' ); ?></h2>
+		<p><?php esc_html_e( 'Pricing, a full feature comparison and the changelog are all on the site.', 'docxtowp' ); ?></p>
 		<a class="button button-primary button-hero" href="<?php echo esc_url( dtpost_pro_url( 'upgrade-page' ) ); ?>" target="_blank" rel="noopener noreferrer">
 			<?php esc_html_e( 'See pricing and features', 'docxtowp' ); ?>
 		</a>
