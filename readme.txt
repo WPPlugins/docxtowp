@@ -2,9 +2,9 @@
 Contributors:      nagarajdev
 Tags:              docx, word, markdown, importer, converter
 Requires at least: 6.0
-Tested up to:      7.1
+Tested up to:      7.1.1
 Requires PHP:      8.0
-Stable tag:        1.2.0
+Stable tag:        1.2.1
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,7 +40,7 @@ Writing in Markdown instead? Drop in a `.md` file and it becomes the same clean 
 
 The free version is a complete, unrestricted DOCX and Markdown importer for one document at a time. Pro is for people importing many documents, and it does three things free does not:
 
-* **Bulk import** — drag in up to 100 .docx files at once. The queue survives a closed tab, isolates a broken document to its own row, and lets you pause, resume or retry just the failures.
+* **Bulk import** — drag in up to 100 .docx or .md files at once. The queue survives a closed tab, isolates a broken document to its own row, and lets you pause, resume or retry just the failures.
 * **Drip publishing** — schedule a whole batch instead of publishing it at once. "One post per weekday from Monday at 09:00" is two clicks, and weekends are excluded by default.
 * **SEO automation** — SEO title, meta description and focus keyphrase for Yoast SEO and Rank Math, filled from templates using `{title}`, `{sitename}`, `{excerpt}`, `{filename}`, `{category}` and `{date}`, with per-document overrides.
 
@@ -103,6 +103,10 @@ No. Everything is parsed on your own server, and the plugin makes no outbound re
 
 == Changelog ==
 
+= 1.2.1 =
+* Fixed: **headings in some Word documents imported as ordinary paragraphs**, even though the author had applied genuine Heading styles throughout. The importer recognised a heading only when the style's internal ID was literally `Heading1`…`Heading6`, and that ID is not stable: Word in German writes `berschrift1`, in French `Titre1`, in Spanish `Ttulo1`; Word also mints `Heading11` when a heading style is pasted between documents; and a custom style based on a heading has whatever ID its author gave it. The importer now reads the document's style definitions and resolves headings the way Word's own navigation pane does — by the style's canonical name, its outline level, or the heading it is based on — so all of those import as real headings. An outline level set directly on a paragraph is honoured too, and the built-in "TOC Heading" style correctly stays a paragraph.
+* Note: Word import is otherwise unchanged, and Markdown import is unchanged. The same fix ships in DocxToWP Pro 1.2.6.
+
 = 1.2.0 =
 * Added: **Markdown import.** Upload a `.md` or `.markdown` file and it goes through the same preview-and-publish flow as a Word document. Headings, paragraphs, bold, italic, strikethrough, links, nested lists, blockquotes, tables (with column alignment), horizontal rules and fenced code blocks are all preserved.
 * Added: a **Code block** in the block-editor output. Markdown code fences become real `core/code` blocks, with the content escaped so that a `[shortcode]` in a code sample is never executed.
@@ -159,6 +163,9 @@ No. Everything is parsed on your own server, and the plugin makes no outbound re
 * Role-based access control
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Fixes Word headings importing as plain paragraphs in documents from non-English Word or with custom heading styles. Recommended for everyone.
 
 = 1.2.0 =
 Adds Markdown (.md) import alongside .docx, with real Code blocks in the editor output. Word import is unchanged. Recommended for everyone.

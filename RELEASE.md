@@ -1,8 +1,52 @@
 # Releasing to WordPress.org
 
-Current release: **1.2.0**. Update the version references below when cutting a
+Current release: **1.2.1**. Update the version references below when cutting a
 new one, or run `../build-svn-release.ps1`, which reads the version out of the
 plugin header and refuses to run when readme.txt disagrees.
+
+## What is in 1.2.1
+
+One fix, from a Pro customer's report, and nothing else.
+
+```
+includes/class-dtpost-parser.php   MOD  headings resolved through styles.xml
+                                        (name, outlineLvl, basedOn), with the
+                                        old ID match kept as the fallback
+tests/test-headings.php            NEW  11 generated .docx fixtures
+includes/class-dtpost-markdown.php MOD  optional image-resolver parameter and
+                                        an images[] return, to stay identical to
+                                        Pro's class; unused here, no behaviour
+                                        change
+admin/bulk-page.php                MOD  Pro description mentions .md in bulk
+readme.txt / README.md             MOD  changelog, stable tag, Pro bullet
+```
+
+Word documents from non-English Word (`berschrift1`, `Titre1`), documents
+with pasted styles (`Heading11`) and documents using custom styles based on
+headings all imported every heading as a plain paragraph. The parser only
+matched the style *ID*. It now reads `word/styles.xml`. Same fix as DocxToWP
+Pro 1.2.6 (`docxtowp/includes/class-dwp-parser.php`), where it has the extra
+`probe_title()` path; keep the two in step.
+
+Before tagging:
+
+```powershell
+php tests/test-headings.php      # expect "11 passed, 0 failed."
+php tests/test-markdown.php      # expect "54 passed, 0 failed."
+php -l includes/class-dtpost-parser.php
+```
+
+On a real site: import a .docx you know has headings and open it in the
+block editor — every heading is a Heading block. If you have a document from
+a non-English Word, that is the one to test. Then:
+
+```powershell
+cd D:\DEV\htdocs\docxtowp
+.\build-svn-release.ps1 -SvnPath D:\DEV\svn-docxtowp -Tag 1.2.1
+cd D:\DEV\svn-docxtowp
+svn status                       # expect A for tests/test-headings.php and tags/1.2.1
+svn commit -m "Release 1.2.1 - recognise headings by style name and outline level" --username nagarajdev
+```
 
 ## What is in 1.2.0
 

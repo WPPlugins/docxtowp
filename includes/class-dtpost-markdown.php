@@ -4,8 +4,14 @@
  *
  * Produces the same shape as DTPost_Parser::parse() — a title and a body of
  * plain semantic HTML — so everything downstream (the preview editor,
- * DTPost_Blocks, DTPost_Publisher) is shared with the .docx path and needs
+ * DTPost_Publisher, the SEO fields) is shared with the .docx path and needs
  * no idea where the content came from.
+ *
+ * The same class ships in DocxToWP Pro as DWP_Markdown. Keep the two in
+ * step: a fix to one is a fix to both. Here only the single-file screen
+ * calls it, and it never passes a resolver, so every relative image is
+ * reported; Pro's bulk import passes one that looks through the images
+ * uploaded with the job.
  *
  * The parsing itself is Parsedown (includes/lib/Parsedown.php): CommonMark
  * plus the GitHub extensions people actually use — tables, fenced code with
@@ -15,8 +21,8 @@
  *
  *   - YAML front matter is removed. A `title:` key becomes the post title
  *     and nothing else in it is read. Mapping slug, categories and dates
- *     from front matter is a Pro feature, and half a mapping is worse than
- *     none — a silently ignored `categories:` line is a support ticket.
+ *     from front matter is a separate feature, and half a mapping is worse
+ *     than none — a silently ignored `categories:` line is a support ticket.
  *   - The first <h1> becomes the title and is removed from the body, as it
  *     is for .docx. There is no <h2> fallback: Markdown files routinely open
  *     with a section heading rather than the document title, and the
@@ -42,11 +48,20 @@ class DTPost_Markdown {
 	/**
 	 * Converts a Markdown document to a title and HTML body.
 	 *
-	 * @param string $markdown      Raw file contents.
-	 * @param string $original_name Uploaded filename, used as the title fallback.
-	 * @return array{title:string,content:string,warnings:string[]}|WP_Error
+	 * @param string        $markdown      Raw file contents.
+	 * @param string        $original_name Uploaded filename, used as the title fallback.
+	 * @param callable|null $resolve_image Given a relative image reference as
+	 *     written in the file (`../_resources/abc.png`, `images/hero.jpg`,
+	 *     URL-decoded), returns the absolute URL to use instead, or '' to say
+	 *     "I do not have it". Bulk import passes a lookup over the companion
+	 *     images uploaded with the job; the single-file screen passes nothing
+	 *     and every relative image is reported. The parser stays ignorant of
+	 *     where images might come from, which is what keeps it testable.
+	 * @return array{title:string,content:string,warnings:string[],images:string[]}|WP_Error
+	 *     `images` lists the absolute URLs of every image kept in the body,
+	 *     resolved ones first-come, so a caller can pick a featured image.
 	 */
-	public function parse( string $markdown, string $original_name = '' ): array|WP_Error {
+	public function parse( string $markdown, string $original_name = '', ?callable $resolve_image = null ): array|WP_Error {
 		// A NUL byte never appears in text. Anything containing one is a
 		// binary file wearing a .md extension, and there is no point running
 		// a Markdown parser over it.
@@ -86,7 +101,8 @@ class DTPost_Markdown {
 		$html  = $this->remove_title_heading( $html, $title, '' !== $front_title );
 
 		$warnings = [];
-		$html     = $this->filter_images( $html, $warnings );
+		$images   = [];
+		$html     = $this->filter_images( $html, $warnings, $images, $resolve_image );
 		$html     = $this->rewrite_table_alignment( $html );
 		$html     = $this->clean_html( $html );
 
@@ -98,7 +114,28 @@ class DTPost_Markdown {
 			'title'    => $title,
 			'content'  => $content,
 			'warnings' => $warnings,
+			'images'   => $images,
 		];
+	}
+
+	/**
+	 * The title alone. Unused in the free plugin; kept so the class matches Pro.
+	 *
+	 * Mirrors DTPost_Parser::probe_title(). For Markdown a full parse is a few
+	 * milliseconds, so this simply runs one and keeps the title — cheaper to
+	 * reason about than a second title-finding routine that could disagree
+	 * with the real one at import time.
+	 */
+	public function probe_title( string $markdown, string $original_name = '' ): string {
+		$result = $this->parse( $markdown, $original_name );
+		if ( ! is_wp_error( $result ) && '' !== trim( (string) $result['title'] ) ) {
+			return (string) $result['title'];
+		}
+
+		$base = pathinfo( $original_name, PATHINFO_FILENAME );
+		return '' !== $base
+			? ucwords( str_replace( [ '-', '_', '.' ], ' ', $base ) )
+			: __( 'Untitled Document', 'docxtowp' );
 	}
 
 	// =========================================================================
@@ -182,28 +219,55 @@ class DTPost_Markdown {
 	// =========================================================================
 
 	/**
-	 * Keeps images with an absolute http(s) URL; removes everything else and
-	 * says so.
+	 * Keeps images with an absolute http(s) URL, offers every relative path
+	 * to the resolver, and removes — with a notice — whatever is left.
 	 *
-	 * Relative paths cannot be resolved from a single uploaded file. Data
-	 * URIs are refused by wp_kses_post() anyway, so removing them here just
-	 * means the user is told rather than left with an <img> that has no src.
+	 * A relative path cannot be resolved from a single uploaded file, which
+	 * is why the single-file screen passes no resolver and sees the notice.
+	 * Bulk import passes one that looks through the companion images uploaded
+	 * with the job, so `../_resources/4b2d.png` (Joplin), `attachments/x.png`
+	 * (Obsidian) or `Page%20Name/photo.png` (Notion) lands in the post when
+	 * the file was dropped in alongside. Data URIs are refused by
+	 * wp_kses_post() anyway, so removing them here just means the user is
+	 * told rather than left with an <img> that has no src.
 	 *
-	 * @param string[] $warnings Appended to, one entry per removed image.
+	 * @param string[]      $warnings Appended to, one entry per removed image.
+	 * @param string[]      $images   Appended to: the URL of every image kept.
+	 * @param callable|null $resolve  See parse().
 	 */
-	private function filter_images( string $html, array &$warnings ): string {
+	private function filter_images( string $html, array &$warnings, array &$images, ?callable $resolve ): string {
 		$skipped = [];
 
 		$html = preg_replace_callback(
 			'/<img\b[^>]*>/i',
-			static function ( array $m ) use ( &$skipped ): string {
+			static function ( array $m ) use ( &$skipped, &$images, $resolve ): string {
 				$src = '';
 				if ( preg_match( '/\bsrc\s*=\s*"([^"]*)"/i', $m[0], $s ) ) {
 					$src = trim( $s[1] );
 				}
 
 				if ( preg_match( '#^(?:https?:)?//#i', $src ) ) {
+					$images[] = $src;
 					return $m[0];
+				}
+
+				// Anything with a scheme that is not http(s) — data:, file:,
+				// ftp: — is not a relative path and is never resolvable.
+				if ( '' !== $src && $resolve && ! preg_match( '#^[a-z][a-z0-9+.\-]*:#i', $src ) ) {
+					// Parsedown has entity-encoded the attribute; the resolver
+					// wants the path as the author wrote it, decoded twice —
+					// once for HTML, once for the %20 a Notion export uses.
+					$path = rawurldecode( html_entity_decode( $src, ENT_QUOTES, 'UTF-8' ) );
+					$url  = (string) $resolve( $path );
+					if ( '' !== $url && preg_match( '#^(?:https?:)?//#i', $url ) ) {
+						$images[] = $url;
+						return preg_replace(
+							'/\bsrc\s*=\s*"[^"]*"/i',
+							'src="' . htmlspecialchars( $url, ENT_QUOTES, 'UTF-8' ) . '"',
+							$m[0],
+							1
+						);
+					}
 				}
 
 				$skipped[] = '' === $src ? '(empty)' : $src;
