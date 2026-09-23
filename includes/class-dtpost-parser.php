@@ -50,6 +50,9 @@ class DTPost_Parser {
 	 */
 	private array $heading_styles = [];
 
+	/** Which heading supplied the title: "h1", "h2", or "" for the filename. */
+	private string $title_tag = '';
+
 	/**
 	 * numId → 'ol'|'ul', built from word/numbering.xml.
 	 *
@@ -93,7 +96,7 @@ class DTPost_Parser {
 
 			$html    = $this->clean_html( $html );
 			$title   = $this->extract_title( $html, $file_path, $original_name );
-			$content = $this->remove_first_h1( $html );
+			$content = $this->remove_title_heading( $html );
 
 			// Process and upload any base64-encoded images from Mammoth output.
 			$content = $this->reattach_images( $content, $file_path );
@@ -143,7 +146,7 @@ class DTPost_Parser {
 
 		$html    = $this->clean_html( $html );
 		$title   = $this->extract_title( $html, $file_path, $original_name );
-		$content = $this->remove_first_h1( $html );
+		$content = $this->remove_title_heading( $html );
 
 		// Upload all embedded images from the DOCX to the WP Media Library.
 		$content = $this->reattach_images( $content, $file_path );
@@ -1058,28 +1061,57 @@ class DTPost_Parser {
 		return trim( $html );
 	}
 
+	/**
+	 * The post title, and a note of where it came from.
+	 *
+	 * Sets $title_tag to the heading the title was taken from, so
+	 * remove_title_heading() can take that exact heading out of the body.
+	 * Before 1.2.2 the title could come from an <h2> while only an <h1> was
+	 * ever removed, so a document whose top heading was Heading 2 — common,
+	 * since plenty of people reserve Heading 1 for the page title — had its
+	 * heading repeated as the first line of the post.
+	 */
 	private function extract_title( string $html, string $file_path, string $original_name ): string {
 		foreach ( [ 'h1', 'h2' ] as $tag ) {
 			if ( preg_match( '/<' . $tag . '[^>]*>(.*?)<\/' . $tag . '>/is', $html, $m ) ) {
 				$t = trim( wp_strip_all_tags( $m[1] ) );
-				if ( '' !== $t ) { return $t; }
+				if ( '' !== $t ) {
+					$this->title_tag = $tag;
+					return $t;
+				}
 			}
 		}
-		if ( '' !== $original_name ) {
-			$base = pathinfo( $original_name, PATHINFO_FILENAME );
-			if ( '' !== $base ) {
-				return ucwords( str_replace( [ '-', '_', '.' ], ' ', $base ) );
-			}
+
+		$this->title_tag = '';
+
+		// Capitalisation is DTPost_Title's business — see Settings → Content
+		// Format. A document that has a heading keeps that heading exactly as
+		// it was written; only a filename-derived title is ever restyled.
+		$title = DTPost_Title::from_filename( $original_name );
+		if ( '' !== $title ) {
+			return $title;
 		}
+
 		$basename = pathinfo( $file_path, PATHINFO_FILENAME );
 		if ( preg_match( '/^[0-9a-f\-]{32,36}$/i', $basename ) ) {
 			return __( 'Untitled Document', 'docxtowp' );
 		}
-		return ucwords( str_replace( [ '-', '_', '.' ], ' ', $basename ) );
+
+		$title = DTPost_Title::from_filename( $basename );
+		return '' !== $title ? $title : __( 'Untitled Document', 'docxtowp' );
 	}
 
-	private function remove_first_h1( string $html ): string {
-		return preg_replace( '/<h1[^>]*>.*?<\/h1>\s*/is', '', $html, 1 );
+	/**
+	 * Removes the heading the title was taken from, so it is not repeated as
+	 * the first line of the post. No-op when the title came from the filename.
+	 */
+	private function remove_title_heading( string $html ): string {
+		$tag = $this->title_tag;
+		if ( '' === $tag ) {
+			return $html;
+		}
+
+		return (string) preg_replace( '/<' . $tag . '[^>]*>.*?<\/' . $tag . '>\s*/is', '', $html, 1 );
 	}
 }
 

@@ -2,9 +2,9 @@
 Contributors:      nagarajdev
 Tags:              docx, word, markdown, importer, converter
 Requires at least: 6.0
-Tested up to:      7.1.1
+Tested up to:      7.1.2
 Requires PHP:      8.0
-Stable tag:        1.2.1
+Stable tag:        1.2.2
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -38,13 +38,16 @@ Writing in Markdown instead? Drop in a `.md` file and it becomes the same clean 
 
 = Why upgrade to Pro? =
 
-The free version is a complete, unrestricted DOCX and Markdown importer for one document at a time. Pro is for people importing many documents, and it does three things free does not:
+The free version is a complete, unrestricted DOCX and Markdown importer for one document at a time. Pro is for the day you have a folder of them:
 
-* **Bulk import** — drag in up to 100 .docx or .md files at once. The queue survives a closed tab, isolates a broken document to its own row, and lets you pause, resume or retry just the failures.
-* **Drip publishing** — schedule a whole batch instead of publishing it at once. "One post per weekday from Monday at 09:00" is two clicks, and weekends are excluded by default.
+* **Bulk import, up to 100 files a run** — drag in .docx and .md files together. Each file uploads in its own request, so shared-hosting limits on upload count, post size and execution time never come into it. A corrupt document fails its own row and the rest carry on. Pause, resume, cancel, or retry only the failures — and close the tab if you like, because the queue lives in the database rather than the page.
+* **A whole notebook, images and all** — drop your `_resources`, `attachments` or exported image folder in with the Markdown files and every image referenced by a relative path is matched by filename and placed in its post. That is a Joplin notebook, an Obsidian vault or a Notion export moved across in one run, rather than image by image in the editor.
+* **Review everything before anything is created** — a table of every document with its detected title, featured image and SEO fields, each editable per row, and a toggle to leave any document out of the run. Nothing is written to your site until you say so.
+* **Drip publishing** — schedule a batch instead of publishing it all at once. "One post per weekday from Monday at 09:00" is two clicks, weekends are excluded by default, and you can override any single date by hand without disturbing the rest of the sequence.
 * **SEO automation** — SEO title, meta description and focus keyphrase for Yoast SEO and Rank Math, filled from templates using `{title}`, `{sitename}`, `{excerpt}`, `{filename}`, `{category}` and `{date}`, with per-document overrides.
+* **Smart image optimization** *(coming in Pro 1.3.0)* — JPEG and PNG images from your documents are converted to WebP as they are imported, but only when the WebP is genuinely smaller, so photographs shrink while flat logos and diagrams keep their original format. Transparency is preserved, your originals are never deleted, and each import reports how much it saved.
 
-Pro also adds one-click rollback of an entire import, import history, duplicate handling (skip, import anyway, or update the existing post), a featured-image cascade that matches companion image files to their documents by filename, an activity log, and automatic updates.
+Pro also adds one-click rollback of an entire import, import history with rollback from any past job, duplicate handling (skip, import anyway, or update the existing post), a featured-image cascade that matches companion images to their documents by filename, an activity log with re-import, automatic updates, and email support from the developer.
 
 Learn more at [docxtowp.com](https://docxtowp.com)
 
@@ -102,6 +105,11 @@ No. Everything is parsed on your own server, and the plugin makes no outbound re
 4. Settings — file size limit, post defaults and which roles may use the plugin
 
 == Changelog ==
+
+= 1.2.2 =
+* Fixed: **the document's heading appeared again as the first line of the post.** The title is taken from the first Heading 1 *or* Heading 2, but only a Heading 1 was ever removed from the body — so a document whose top heading was Heading 2 ended up with that heading repeated directly under the identical post title. Whichever heading supplies the title is now the one removed; later headings of the same level are untouched.
+* Added: **Settings → Title From Filename**, with three choices for how a filename becomes a title when a document has no heading to take one from: sentence case ("Annual report for the board", the new default), Title Case ("Annual Report for the Board"), or left as written. It used to be "Annual Report For The Board" always, capitalising every word including *for* and *the*, which matches no house style. Sentence case never lowercases anything — it capitalises the first word and leaves the rest as typed, so `meeting-with-John-Smith.docx` stays "Meeting with John Smith" and `report-NHS.docx` keeps NHS. A document that has a heading keeps that heading's capitalisation exactly as you wrote it; this setting only affects titles taken from a filename.
+* Note: a document with a heading is unaffected by the new setting, and Markdown import is unchanged. The same two fixes ship in DocxToWP Pro 1.2.10.
 
 = 1.2.1 =
 * Fixed: **headings in some Word documents imported as ordinary paragraphs**, even though the author had applied genuine Heading styles throughout. The importer recognised a heading only when the style's internal ID was literally `Heading1`…`Heading6`, and that ID is not stable: Word in German writes `berschrift1`, in French `Titre1`, in Spanish `Ttulo1`; Word also mints `Heading11` when a heading style is pasted between documents; and a custom style based on a heading has whatever ID its author gave it. The importer now reads the document's style definitions and resolves headings the way Word's own navigation pane does — by the style's canonical name, its outline level, or the heading it is based on — so all of those import as real headings. An outline level set directly on a paragraph is honoured too, and the built-in "TOC Heading" style correctly stays a paragraph.
@@ -163,6 +171,9 @@ No. Everything is parsed on your own server, and the plugin makes no outbound re
 * Role-based access control
 
 == Upgrade Notice ==
+
+= 1.2.2 =
+Stops a document's heading being repeated as the first line of the post, and adds a setting for how a filename becomes a title. Recommended for everyone.
 
 = 1.2.1 =
 Fixes Word headings importing as plain paragraphs in documents from non-English Word or with custom heading styles. Recommended for everyone.

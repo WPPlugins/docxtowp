@@ -132,10 +132,8 @@ class DTPost_Markdown {
 			return (string) $result['title'];
 		}
 
-		$base = pathinfo( $original_name, PATHINFO_FILENAME );
-		return '' !== $base
-			? ucwords( str_replace( [ '-', '_', '.' ], ' ', $base ) )
-			: __( 'Untitled Document', 'docxtowp' );
+		$fallback = DTPost_Title::from_filename( (string) $original_name );
+		return '' !== $fallback ? $fallback : __( 'Untitled Document', 'docxtowp' );
 	}
 
 	// =========================================================================
@@ -181,11 +179,9 @@ class DTPost_Markdown {
 			}
 		}
 
-		if ( '' !== $original_name ) {
-			$base = pathinfo( $original_name, PATHINFO_FILENAME );
-			if ( '' !== $base ) {
-				return ucwords( str_replace( [ '-', '_', '.' ], ' ', $base ) );
-			}
+		$fallback = DTPost_Title::from_filename( $original_name );
+		if ( '' !== $fallback ) {
+			return $fallback;
 		}
 
 		return __( 'Untitled Document', 'docxtowp' );
