@@ -837,7 +837,7 @@
 	flex-direction: column;
 	align-items: center;
 	gap: 14px;
-	padding: 40px 20px 60px;
+	padding: 12px 20px 60px;
 }
 
 .dtpost-success-card {
@@ -876,11 +876,16 @@
 	margin-bottom: 24px;
 }
 
+/* One row: Preview, Edit and Upload Another. They wrap only on a screen too
+   narrow to hold them. */
 .dtpost-success-actions {
 	display: flex;
 	gap: 8px;
 	justify-content: center;
 	flex-wrap: wrap;
+}
+.dtpost-success-actions .dtpost-btn {
+	white-space: nowrap;
 }
 
 /* ── Upload page ─────────────────────────────────────────────────────────── */
@@ -1776,8 +1781,8 @@
 }
 
 /* ── Success-screen follow-up cards ────────────────────────────────────────
-   Stacked under the success card: undo first, then the Pro hook. Same
-   width as the card above them so the column reads as one thing.        */
+   Stacked under the success and check cards: undo first, then the Pro
+   hook. As wide as the two cards above them together.                   */
 
 .dtpost-followup {
 	display: flex;
@@ -1833,8 +1838,11 @@
 	line-height: 1.5;
 }
 
-.dtpost-followup .dtpost-btn {
+.dtpost-followup__actions {
 	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .dtpost-followup--pro {
@@ -1873,8 +1881,12 @@
 		flex-basis: calc(100% - 50px);
 	}
 
-	.dtpost-followup .dtpost-btn {
+	.dtpost-followup__actions {
 		width: 100%;
+	}
+
+	.dtpost-followup .dtpost-btn {
+		flex: 1 1 auto;
 		justify-content: center;
 	}
 }
@@ -2444,4 +2456,300 @@
 	border-color: #2271b1;
 	box-shadow: 0 0 0 1px #2271b1;
 	outline: none;
+}
+
+/* =========================================================================
+   Import SEO check (1.5.3): score ring and checklist. Success screen, and the
+   preview sidebar, where admin-v2.js refreshes it as fields change. The same
+   card as DocxToWP Pro's, under this plugin's prefix.
+   ========================================================================= */
+.dtpost-check {
+	--dtpost-tone: #00a32a;
+	/* Darker shades for the number, readable on white. */
+	--dtpost-tone-text: #008a20;
+	padding: 16px 20px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fff;
+	text-align: left;
+}
+.dtpost-check[data-tone="ok"]  { --dtpost-tone: #dba617; --dtpost-tone-text: #996800; }
+.dtpost-check[data-tone="low"] { --dtpost-tone: #d63638; --dtpost-tone-text: #b32d2e; }
+
+.dtpost-check__head {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	margin-bottom: 14px;
+}
+.dtpost-check__ring {
+	--dtpost-score: 0;
+	position: relative;
+	width: 104px;
+	height: 104px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 12px;
+}
+/* An SVG circle rather than a gradient, for the rounded ends. pathLength is
+   100, so the dash is the score in percent. */
+.dtpost-check__svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.dtpost-check__track,
+.dtpost-check__bar {
+	fill: none;
+	stroke-width: 12;
+}
+.dtpost-check__track {
+	stroke: #dcdcde;
+}
+.dtpost-check__bar {
+	stroke: var(--dtpost-tone);
+	stroke-linecap: round;
+	stroke-dasharray: 100;
+	stroke-dashoffset: calc(100 - var(--dtpost-score));
+}
+.dtpost-check__num {
+	position: relative;
+	font-size: 32px;
+	font-weight: 600;
+	line-height: 1;
+	color: var(--dtpost-tone-text);
+	font-variant-numeric: tabular-nums;
+}
+.dtpost-check__of {
+	position: relative;
+	top: 7px;
+	margin-left: 2px;
+	font-size: 14px;
+	line-height: 1;
+	color: #646970;
+}
+.dtpost-check__title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: #1d2327;
+}
+.dtpost-check__sub {
+	margin: 4px 0 0;
+	max-width: 320px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #646970;
+}
+
+/* First appearance: the ring fills after a short pause, then the checks come
+   in one by one. Never on the preview's live refresh, which re-renders the
+   card as the person types. */
+.dtpost-check.is-animated .dtpost-check__bar {
+	animation: dtpost-ring-fill 1.8s cubic-bezier(.65, 0, .35, 1) .4s both;
+}
+.dtpost-check.is-animated .dtpost-check__list li {
+	animation: dtpost-check-in .4s ease-out both;
+	animation-delay: calc(.9s + var(--dtpost-i, 0) * 110ms);
+}
+@keyframes dtpost-ring-fill {
+	from { stroke-dashoffset: 100; opacity: 0; }
+	8%   { opacity: 1; }
+}
+@keyframes dtpost-check-in {
+	from { opacity: 0; transform: translateY(6px); }
+	to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.dtpost-check.is-animated .dtpost-check__bar,
+	.dtpost-check.is-animated .dtpost-check__list li {
+		animation: none;
+	}
+}
+.dtpost-check__list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12px;
+	color: #50575e;
+}
+.dtpost-check__list li {
+	display: flex;
+	gap: 8px;
+	margin: 0;
+	padding: 5px 0;
+	border-top: 1px solid #f0f0f1;
+}
+.dtpost-check__list strong {
+	color: #1d2327;
+	font-weight: 500;
+}
+.dtpost-check__mark {
+	flex: 0 0 16px;
+	font-weight: 700;
+	text-align: center;
+}
+.dtpost-check__list .is-pass .dtpost-check__mark { color: #00a32a; }
+.dtpost-check__list .is-fail .dtpost-check__mark { color: #d63638; }
+.dtpost-check__hint { color: #646970; }
+.dtpost-check__note {
+	margin: 10px 0 0;
+	padding-top: 10px;
+	border-top: 1px solid #f0f0f1;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #50575e;
+}
+.dtpost-check__note .dtpost-pro-card__badge {
+	margin-right: 4px;
+	vertical-align: 1px;
+}
+
+/* Success screen, as in Pro: the result on the left with its follow-up cards
+   under it, two to a row, and the check on the right, so the Pro card is on
+   screen without scrolling. One column on a narrow screen: result, check,
+   then the follow-up cards. */
+.dtpost-success-row {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	grid-template-rows: auto 1fr;
+	grid-template-areas:
+		"result check"
+		"more   check";
+	gap: 20px;
+	width: 100%;
+	max-width: 1200px;
+}
+.dtpost-success-row > .dtpost-success-card {
+	grid-area: result;
+	position: relative;
+	max-width: none;
+	padding: 32px 28px 28px;
+}
+/* Post and Draft under the tick, above the heading. */
+.dtpost-success-row > .dtpost-success-card .dtpost-success-icon {
+	margin-bottom: 12px;
+}
+.dtpost-success-row > .dtpost-success-card .dtpost-success-meta {
+	margin: 0 0 10px;
+}
+.dtpost-success-row > .dtpost-success-card .dtpost-success-title {
+	margin-bottom: 20px;
+}
+.dtpost-success-row > .dtpost-check {
+	grid-area: check;
+	margin: 0;
+	box-sizing: border-box;
+	padding: 28px 28px 20px;
+	display: flex;
+	flex-direction: column;
+}
+/* Ring on the left, title and line on the right: shorter than stacked. The
+   preview sidebar is too narrow for this and keeps the stacked head. */
+.dtpost-success-row > .dtpost-check .dtpost-check__head {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	column-gap: 20px;
+	align-items: center;
+	text-align: left;
+	margin-bottom: 16px;
+}
+.dtpost-success-row > .dtpost-check .dtpost-check__ring {
+	grid-row: 1 / span 2;
+	margin-bottom: 0;
+}
+.dtpost-success-row > .dtpost-check .dtpost-check__title {
+	align-self: end;
+	font-size: 16px;
+}
+.dtpost-success-row > .dtpost-check .dtpost-check__sub {
+	align-self: start;
+	max-width: none;
+}
+
+/* The AI card at the foot of the check card, under the checks it fixes.
+   The wrap takes the spare height and keeps at least 16px above the box. */
+.dtpost-check__ai-wrap {
+	margin-top: auto;
+	padding-top: 16px;
+}
+.dtpost-check__ai {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+	padding: 16px 18px;
+	border: 1px solid #c5d9ed;
+	border-radius: 8px;
+	background: #fbfdff;
+	text-align: left;
+}
+.dtpost-check__ai-body {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.dtpost-check__ai-body strong {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: #1d2327;
+	line-height: 1.4;
+}
+.dtpost-check__ai-body > span {
+	font-size: 12.5px;
+	color: #646970;
+	line-height: 1.5;
+}
+.dtpost-check__ai-body .dtpost-followup__actions {
+	margin-top: 8px;
+}
+/* One card per row. Together they fill the column down to the foot of the
+   check card, sharing the height equally, so both columns end level. */
+.dtpost-success-more {
+	grid-area: more;
+	display: grid;
+	grid-template-columns: 1fr;
+	grid-auto-rows: 1fr;
+	gap: 20px;
+}
+.dtpost-success-more .dtpost-followup {
+	max-width: none;
+	flex-direction: column;
+	align-items: flex-start;
+	/* Content in the middle of the card, not a gap at its foot. */
+	justify-content: center;
+	gap: 10px;
+	padding: 20px;
+}
+.dtpost-success-more .dtpost-followup__body {
+	flex: 0 0 auto;
+}
+.dtpost-success-more .dtpost-followup__actions {
+	padding-top: 4px;
+}
+/* No check (the post is gone): one column at the card's old width. */
+.dtpost-success-row.is-single {
+	grid-template-columns: 1fr;
+	grid-template-areas: "result" "more";
+	max-width: 620px;
+}
+@media (max-width: 1080px) {
+	.dtpost-success-row {
+		grid-template-columns: 1fr;
+		grid-template-rows: auto;
+		grid-template-areas: "result" "check" "more";
+		max-width: 620px;
+	}
+}
+
+/* In the preview sidebar the panel is the card. */
+.dtpost-panel-check .dtpost-check {
+	border: 0;
+	border-radius: 0;
+	padding: 14px 16px;
 }

@@ -4,7 +4,7 @@ Tags:              docx, word, google docs, markdown, importer
 Requires at least: 6.0
 Tested up to:      7.1.2
 Requires PHP:      8.0
-Stable tag:        1.5.2
+Stable tag:        1.5.3
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -38,6 +38,7 @@ Markdown works the same way. Notes from Obsidian, Notion or Joplin, a README, or
 * **Categories and tags:** Assign both while you import.
 * **Post meta:** Edit the slug, excerpt and author.
 * **Details from the document:** Markdown front matter fills in the slug, excerpt, tags and categories, and a Word file's Keywords become tags. You see them on the preview screen first.
+* **Import SEO check:** A score out of 10 after every import, on the preview screen and again once the post is saved: title and meta description length, a short slug, the focus keyphrase, word count, headings, image alt text, internal links and whether search engines can index the post. Every check shows what to fix, and it updates as you edit.
 * **Role-based access:** Choose which user roles can use the plugin.
 
 = Why upgrade to Pro? =
@@ -46,6 +47,7 @@ The free plugin imports one document at a time, with no limit. Pro is for the da
 
 * **Connect your AI assistant (MCP).** Ask Claude Code, Claude Desktop or Cursor to write a post, and it arrives on your site as a properly formatted draft: headings, tables, images, categories, tags, Yoast SEO or Rank Math fields and Elementor layouts, with an edit and a preview link. Drafts only: the AI cannot publish or delete anything, and you approve every post. Uses the AI subscription you already have, no credits to buy. [See how it works](https://docxtowp.com/wordpress-mcp?utm_source=wporg&utm_medium=readme&utm_campaign=pro-section)
 * **Import straight into Elementor.** Elementor opens an ordinary post as one Text Editor widget. Pro imports your Word document as a fully editable Elementor post instead: a new container at each Heading 2, with separate Heading, Text Editor, Image and Video widgets that follow your global fonts and colours. Each table is its own element, shaded paragraphs stay as boxes, and a line with [image] leaves space for a picture. Works with free Elementor. [See how it works](https://docxtowp.com/blog/how-to-import-word-document-into-elementor?utm_source=wporg&utm_medium=readme&utm_campaign=pro-section)
+* **Let AI improve your drafts.** Claude or Cursor fixes the failed Import SEO checks on a draft you imported: SEO title, meta description, headings, alt text and links to your own posts. Off until you turn it on, drafts only, and every change is saved as a revision you can undo.
 * **Bulk import, up to 100 files in one run.** Drop in .docx and .md files together. Review every title, featured image and SEO field before anything is created. A bad file fails on its own row and the rest keep going.
 * **Drip publishing.** Spread a batch across days or weeks instead of publishing it all at once.
 * **Keep each document's original date** when moving an archive, so old posts take their place by year instead of all landing on today.
@@ -156,6 +158,14 @@ The service is provided by Google: [Terms of Service](https://policies.google.co
 9. DocxToWP Pro import history: every past bulk import with its result, and Undo for any of them
 
 == Changelog ==
+
+= 1.5.3 =
+* Added: **Import SEO check.** A score out of 10 for SEO basics, in the sidebar of the preview screen and on the screen after you publish: SEO title length, meta description length, a short URL slug, the focus keyphrase in the title and introduction, 300+ words, Heading 2 sections with no skipped levels, image alt text, at least one internal link, and whether search engines can index the post. Each check says what to fix.
+* Added: the score updates as you edit the title, slug or content on the preview screen.
+* Added: when a check fails, a card on the success screen says DocxToWP Pro can fix it with Claude or Cursor. It sits at the foot of the SEO check card, under the checks it offers to fix.
+* Changed: the screen after you publish shows the result and the SEO check side by side, with the follow-up cards underneath.
+* Changed: other plugins’ notices no longer appear on DocxToWP’s own screens. They still show everywhere else in the admin.
+* Every check runs in the free plugin and every result is shown. The meta description and focus keyphrase come from Yoast SEO or Rank Math, so the check says where to set them. It checks SEO basics an import controls; Yoast SEO or Rank Math still has the full analysis in the editor.
 
 = 1.5.2 =
 * Changed: the new name now shows everywhere inside the plugin too: the admin menu, page titles, the Pro page and the Site Health check say DocxToWP. Nothing else changes.
@@ -316,6 +326,9 @@ The service is provided by Google: [Terms of Service](https://policies.google.co
 * Role-based access control
 
 == Upgrade Notice ==
+
+= 1.5.3 =
+A new Import SEO check scores each import out of 10 and says what to fix.
 
 = 1.5.2 =
 The admin menu and page titles now say DocxToWP too. Nothing else changes.

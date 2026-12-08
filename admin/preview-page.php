@@ -41,21 +41,35 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 			/* translators: %s: post type name, e.g. Post or Page */
 			$headline = sprintf( __( '%s created', 'docxtowp' ), $type_label );
 	}
+
+	// The Import SEO check (1.5.3), from what was saved.
+	$dtpost_check = $post ? DTPost_SEO_Check::for_post( $post ) : null;
+	// Pro's AI fix (Pro 1.6.3), only when a check failed. It takes the place
+	// of the other Pro card below, and of the check card's own Pro line, so
+	// this screen shows one.
+	$dtpost_ai_card = $dtpost_check && $dtpost_check['score'] < $dtpost_check['total'];
 	?>
 	<div class="wrap">
+		<?php
+		// WordPress moves admin notices to just after this line. Without it they
+		// go under the first heading it finds, which is inside the success card.
+		?>
+		<hr class="wp-header-end">
 		<div class="dtpost-success-wrap">
+			<?php // As in Pro: the result on the left with its follow-up cards under it, the check on the right. ?>
+			<div class="dtpost-success-row<?php echo $dtpost_check ? '' : ' is-single'; ?>">
 			<div class="dtpost-success-card">
 				<div class="dtpost-success-icon">
 					<svg width="48" height="48" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="24" fill="#00a32a" opacity=".12"/><circle cx="24" cy="24" r="18" fill="#00a32a" opacity=".2"/><path d="M15 24.5l6.5 6.5L33 18" stroke="#00a32a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
 				</div>
-				<h2><?php echo esc_html( $headline ); ?></h2>
-				<p class="dtpost-success-title"><?php echo $post ? esc_html( get_the_title( $post ) ) : esc_html__( 'Post created', 'docxtowp' ); ?></p>
 				<?php if ( $status ) : ?>
 				<div class="dtpost-success-meta">
 					<span class="dtpost-chip dtpost-chip-blue"><?php echo $pt_obj ? esc_html( $pt_obj->labels->singular_name ) : esc_html__( 'Post', 'docxtowp' ); ?></span>
 					<span class="dtpost-chip dtpost-chip-<?php echo esc_attr( $post->post_status ); ?>"><?php echo esc_html( $status->label ); ?></span>
 				</div>
 				<?php endif; ?>
+				<h2><?php echo esc_html( $headline ); ?></h2>
+				<p class="dtpost-success-title"><?php echo $post ? esc_html( get_the_title( $post ) ) : esc_html__( 'Post created', 'docxtowp' ); ?></p>
 				<div class="dtpost-success-actions">
 					<?php if ( $post && 'publish' === $post->post_status ) : ?>
 					<a href="<?php echo esc_url( get_permalink( $post_id ) ); ?>" target="_blank" class="dtpost-btn dtpost-btn-primary">
@@ -80,6 +94,48 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 				</div>
 			</div>
 
+			<?php
+			if ( $dtpost_check ) {
+				// The AI card sits at the foot of the check card, right under the
+				// checks it offers to fix.
+				$dtpost_ai_footer = null;
+				if ( $dtpost_ai_card ) {
+					$dtpost_ai_footer = static function () use ( $dtpost_check ): void {
+						$dtpost_failed = (int) $dtpost_check['total'] - (int) $dtpost_check['score'];
+						?>
+						<div class="dtpost-check__ai-wrap">
+						<div class="dtpost-check__ai">
+							<span class="dtpost-followup__icon dtpost-followup__icon--pro" aria-hidden="true">
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+							</span>
+							<div class="dtpost-check__ai-body">
+								<strong>
+									<?php
+									echo esc_html( sprintf(
+										/* translators: %d: number of failed SEO checks */
+										_n( 'Fix the failed check with AI', 'Fix the %d failed checks with AI', $dtpost_failed, 'docxtowp' ),
+										$dtpost_failed
+									) );
+									?>
+								</strong>
+								<span><?php esc_html_e( 'With DocxToWP Pro, Claude or Cursor can fix them in this draft: SEO fields, headings, alt text and links to your own posts. Every change is saved as a revision for you to review, and nothing is published automatically.', 'docxtowp' ); ?></span>
+								<div class="dtpost-followup__actions">
+									<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( dtpost_ai_card_url() ); ?>" target="_blank" rel="noopener">
+										<?php esc_html_e( 'See how', 'docxtowp' ); ?>
+									</a>
+								</div>
+							</div>
+						</div>
+						</div>
+						<?php
+					};
+				}
+				DTPost_SEO_Check::render( $dtpost_check, true, $dtpost_ai_card ? '' : dtpost_pro_url( 'seo-check-success' ), $dtpost_ai_footer );
+			}
+			?>
+
+			<?php // Under the result, two to a row, so the Pro card is on screen without scrolling. ?>
+			<div class="dtpost-success-more">
 			<?php if ( $post && current_user_can( 'delete_post', $post_id ) ) : ?>
 			<div class="dtpost-followup dtpost-followup--undo">
 				<span class="dtpost-followup__icon dtpost-followup__icon--danger" aria-hidden="true">
@@ -89,10 +145,12 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 					<strong><?php esc_html_e( 'Not what you expected?', 'docxtowp' ); ?></strong>
 					<span><?php esc_html_e( 'Move it to the trash. You can restore it from there afterwards.', 'docxtowp' ); ?></span>
 				</div>
-				<button type="button" class="dtpost-btn dtpost-btn-danger" data-dtpost-trash="<?php echo esc_attr( $post_id ); ?>">
-					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
-					<?php esc_html_e( 'Move to trash', 'docxtowp' ); ?>
-				</button>
+				<div class="dtpost-followup__actions">
+					<button type="button" class="dtpost-btn dtpost-btn-danger" data-dtpost-trash="<?php echo esc_attr( $post_id ); ?>">
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+						<?php esc_html_e( 'Move to trash', 'docxtowp' ); ?>
+					</button>
+				</div>
 			</div>
 			<?php endif; ?>
 
@@ -115,15 +173,18 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 					<strong><?php esc_html_e( 'Did that import save you time?', 'docxtowp' ); ?></strong>
 					<span><?php esc_html_e( 'A short honest review on WordPress.org helps other people find this plugin.', 'docxtowp' ); ?></span>
 				</div>
-				<a class="dtpost-btn dtpost-btn-secondary" data-dtpost-dismiss href="https://wordpress.org/support/plugin/docxtowp/reviews/#new-post" target="_blank" rel="noopener noreferrer">
-					<?php esc_html_e( 'Leave a review', 'docxtowp' ); ?>
-				</a>
-				<button type="button" class="dtpost-btn dtpost-btn-ghost" data-dtpost-dismiss>
-					<?php esc_html_e( 'No thanks', 'docxtowp' ); ?>
-				</button>
+				<div class="dtpost-followup__actions">
+					<a class="dtpost-btn dtpost-btn-secondary" data-dtpost-dismiss href="https://wordpress.org/support/plugin/docxtowp/reviews/#new-post" target="_blank" rel="noopener noreferrer">
+						<?php esc_html_e( 'Leave a review', 'docxtowp' ); ?>
+					</a>
+					<button type="button" class="dtpost-btn dtpost-btn-ghost" data-dtpost-dismiss>
+						<?php esc_html_e( 'No thanks', 'docxtowp' ); ?>
+					</button>
+				</div>
 			</div>
 			<?php endif; ?>
 
+			<?php if ( ! $dtpost_ai_card ) : // The AI card is in the check card instead. ?>
 			<?php if ( dtpost_elementor_active() ) : ?>
 			<div class="dtpost-followup dtpost-followup--pro">
 				<span class="dtpost-followup__icon dtpost-followup__icon--pro" aria-hidden="true">
@@ -133,9 +194,11 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 					<strong><?php esc_html_e( 'Editing this in Elementor?', 'docxtowp' ); ?></strong>
 					<span><?php esc_html_e( 'It opens there as one Text Editor widget. Pro imports your document as separate containers, headings, text and images instead.', 'docxtowp' ); ?></span>
 				</div>
-				<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( dtpost_elementor_url( 'success-elementor' ) ); ?>" target="_blank" rel="noopener">
-					<?php esc_html_e( 'See how', 'docxtowp' ); ?>
-				</a>
+				<div class="dtpost-followup__actions">
+					<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( dtpost_elementor_url( 'success-elementor' ) ); ?>" target="_blank" rel="noopener">
+						<?php esc_html_e( 'See how', 'docxtowp' ); ?>
+					</a>
+				</div>
 			</div>
 			<?php else : ?>
 			<div class="dtpost-followup dtpost-followup--pro">
@@ -158,11 +221,16 @@ if ( isset( $_GET['dtpost_success'], $_GET['post_id'] ) ) {
 					<?php endif; ?>
 					<span><?php esc_html_e( 'Pro imports up to 100 documents in one pass and can drip-publish them on a schedule.', 'docxtowp' ); ?></span>
 				</div>
-				<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=dtpost-bulk' ) ); ?>">
-					<?php esc_html_e( 'See how', 'docxtowp' ); ?>
-				</a>
+				<div class="dtpost-followup__actions">
+					<a class="dtpost-btn dtpost-btn-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=dtpost-bulk' ) ); ?>">
+						<?php esc_html_e( 'See how', 'docxtowp' ); ?>
+					</a>
+				</div>
 			</div>
 			<?php endif; ?>
+			<?php endif; ?>
+			</div>
+			</div>
 
 		</div>
 	</div>
@@ -486,6 +554,23 @@ $status_options = array(
 						<span id="dtpost-pub-label"><?php esc_html_e( 'Publish', 'docxtowp' ); ?></span>
 					</button>
 				</div>
+			</div>
+
+			<!-- IMPORT SEO CHECK: rendered here, then refreshed by admin-v2.js as the title, slug or content change -->
+			<div class="dtpost-panel dtpost-panel-check" id="dtpost-check-panel">
+				<?php
+				DTPost_SEO_Check::render(
+					DTPost_SEO_Check::run(
+						array(
+							'title'   => $post_title,
+							'slug'    => $dtpost_slug,
+							'content' => $content,
+						)
+					),
+					true,
+					dtpost_pro_url( 'seo-check-preview' )
+				);
+				?>
 			</div>
 
 			<!-- FEATURED IMAGE -->

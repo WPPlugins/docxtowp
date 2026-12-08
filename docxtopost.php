@@ -3,7 +3,7 @@
  * Plugin Name:       DocxToWP – Import Word (DOCX) & Markdown to Posts, Pages & Custom Post Types
  * Plugin URI:        https://docxtowp.com
  * Description:       Import Word (.docx) and Markdown files into WordPress posts, pages and custom post types with preserved formatting. Upload, preview, and publish, no copy-paste needed.
- * Version:           1.5.2
+ * Version:           1.5.3
  * Author:            Nagaraj
  * Author URI:        https://twitter.com/Nagaraj_Dev143
  * License:           GPL-2.0+
@@ -30,7 +30,7 @@ if (defined('DTPOST_VERSION')) {
 	return;
 }
 
-define('DTPOST_VERSION', '1.5.2');
+define('DTPOST_VERSION', '1.5.3');
 define('DTPOST_PLUGIN_FILE', __FILE__);
 define('DTPOST_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DTPOST_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -76,6 +76,7 @@ require_once DTPOST_PLUGIN_DIR . 'includes/lib/Parsedown.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-markdown.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-blocks.php';
 require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-publisher.php';
+require_once DTPOST_PLUGIN_DIR . 'includes/class-dtpost-seo-check.php';
 
 // Activation / deactivation / uninstall.
 register_activation_hook(DTPOST_PLUGIN_FILE, 'dtpost_activate');
@@ -315,6 +316,24 @@ function dtpost_elementor_url(string $placement): string
 }
 
 /**
+ * Where the success screen's "Fix the failed checks with AI" card (1.5.3)
+ * goes, for Pro 1.6.3's AI draft improvements, tagged like the other Pro
+ * links. The card shows only when the Import SEO check has a failed check,
+ * inside the check card on this plugin's own screen.
+ */
+function dtpost_ai_card_url(): string
+{
+	return add_query_arg(
+		array(
+			'utm_source' => 'wporg-plugin',
+			'utm_medium' => 'seo-check-ai',
+			'utm_campaign' => 'free-to-pro',
+		),
+		'https://docxtowp.com/wordpress-mcp'
+	);
+}
+
+/**
  * Advertises Pro's Elementor import, on sites that run Elementor.
  *
  * Elementor draws a post from its own layout data, so anything this plugin
@@ -498,6 +517,7 @@ add_action('wp_ajax_dtpost_tag_search', 'dtpost_ajax_tag_search');
 add_action('wp_ajax_dtpost_clear_temp', 'dtpost_ajax_clear_temp');
 add_action('wp_ajax_dtpost_dismiss_notice', 'dtpost_ajax_dismiss_notice');
 add_action('wp_ajax_dtpost_trash_post', 'dtpost_ajax_trash_post');
+add_action('wp_ajax_dtpost_seo_check', 'dtpost_ajax_seo_check');
 
 /**
  * AJAX: move a just-imported post to the trash.
@@ -538,6 +558,63 @@ function dtpost_ajax_trash_post(): void
 
 // Contextual notices on the plugin's own screens.
 add_action('admin_notices', 'dtpost_admin_notices');
+
+// Other plugins' notices stay off DocxToWP's own screens (1.5.3), as in Pro.
+add_action('in_admin_header', 'dtpost_hide_foreign_notices', 1000);
+
+/**
+ * Removes other plugins' admin notices while a DocxToWP screen is shown.
+ *
+ * A test site's success screen had two WP Mail SMTP licence and email
+ * warnings sitting with the import result. Our own notices stay. Every other
+ * screen in the admin is left exactly as it was, so the warnings are still
+ * seen on the Dashboard and everywhere else.
+ */
+function dtpost_hide_foreign_notices(): void
+{
+	$page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if ('docxtowp' !== $page && !str_starts_with($page, 'dtpost-')) {
+		return;
+	}
+
+	global $wp_filter;
+	foreach (array('admin_notices', 'all_admin_notices', 'user_admin_notices', 'network_admin_notices') as $hook) {
+		if (empty($wp_filter[$hook]) || !$wp_filter[$hook] instanceof WP_Hook) {
+			continue;
+		}
+		foreach ($wp_filter[$hook]->callbacks as $priority => $callbacks) {
+			foreach ($callbacks as $callback) {
+				if (!dtpost_is_own_callback($callback['function'])) {
+					remove_action($hook, $callback['function'], $priority);
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Whether a hooked callback belongs to this plugin.
+ *
+ * @param mixed $fn The hooked callback.
+ */
+function dtpost_is_own_callback($fn): bool
+{
+	if (is_string($fn)) {
+		return str_starts_with($fn, 'dtpost_') || str_starts_with($fn, 'DTPost_');
+	}
+	if (is_array($fn) && isset($fn[0])) {
+		$class = is_object($fn[0]) ? get_class($fn[0]) : (string) $fn[0];
+		return str_starts_with($class, 'DTPost_');
+	}
+	if ($fn instanceof Closure) {
+		try {
+			return str_starts_with(wp_normalize_path((string) (new ReflectionFunction($fn))->getFileName()), wp_normalize_path(DTPOST_PLUGIN_DIR));
+		} catch (ReflectionException $e) {
+			return false;
+		}
+	}
+	return false;
+}
 
 // Site Health test, so "why won't my document upload" is self-serve.
 add_filter('site_status_tests', 'dtpost_register_site_health_test');
@@ -742,6 +819,14 @@ function dtpost_admin_notices(): void
 		return;
 	}
 
+	// The success screen has its own cards under the result: the review ask
+	// and one Pro card. A notice at the top as well was a second Pro pitch
+	// on the same screen (an Elementor site showed both, 7 Dec 2026).
+	$on_success_screen = isset($_GET['dtpost_success']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if ($on_success_screen) {
+		return;
+	}
+
 	// Black Friday week takes the one notice slot while it runs. Same rules as
 	// the others: these screens only, dismissible, and gone for good once
 	// dismissed. It switches itself off when the week ends.
@@ -759,16 +844,8 @@ function dtpost_admin_notices(): void
 
 	$count = dtpost_conversion_count();
 
-	// The success screen asks for the review itself, in the card under the
-	// result, so the same ask should not also be sitting at the top of the page.
-	$on_success_screen = isset($_GET['dtpost_success']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
 	foreach (dtpost_notice_thresholds() as $key => $threshold) {
 		if ($count < $threshold || dtpost_notice_dismissed($key)) {
-			continue;
-		}
-
-		if ('review' === $key && $on_success_screen) {
 			continue;
 		}
 
@@ -1583,6 +1660,37 @@ function dtpost_ajax_publish_post(): void
 		dtpost_log_exception($e);
 		wp_send_json_error(array('message' => __('Something went wrong while processing the document. Please try again.', 'docxtowp')));
 	}
+}
+
+/**
+ * AJAX: the Import SEO check for the preview screen, re-run as the person edits.
+ *
+ * Rendered here rather than in JavaScript so there is one set of rules and one
+ * set of translated sentences. Reads nothing and saves nothing: the values come
+ * from the form, the answer is a card of HTML.
+ */
+function dtpost_ajax_seo_check(): void
+{
+	check_ajax_referer('dtpost_nonce', 'nonce');
+
+	$permissions = new DTPost_Permissions();
+	if (!$permissions->current_user_can_use()) {
+		wp_send_json_error(array('message' => __('Permission denied.', 'docxtowp')));
+	}
+
+	$result = DTPost_SEO_Check::run(
+		array(
+			'title' => sanitize_text_field(wp_unslash((string) ($_POST['title'] ?? ''))), // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			'slug' => sanitize_title(wp_unslash((string) ($_POST['slug'] ?? ''))), // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			'content' => wp_kses_post(wp_unslash((string) ($_POST['content'] ?? ''))), // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		)
+	);
+
+	ob_start();
+	// Not animated: this replaces the card while someone types, and a ring
+	// refilling from zero on every keystroke would be noise.
+	DTPost_SEO_Check::render($result, false, dtpost_pro_url('seo-check-preview'));
+	wp_send_json_success(array('html' => ob_get_clean(), 'score' => $result['score']));
 }
 
 /**

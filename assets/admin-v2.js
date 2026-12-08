@@ -21,6 +21,27 @@
 		if (box) box.style.display = 'none';
 	}
 
+	/* The Import SEO check's number counts up while its ring fills (CSS).
+	   Only on a card's first appearance, never on the preview's live refresh. */
+	function countUp(scope) {
+		var num = qs('.dtpost-check.is-animated .dtpost-check__num', scope);
+		if (!num || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+		var target = parseInt(num.getAttribute('data-count'), 10) || 0;
+		var delay  = 400;
+		var length = 1800;
+		var start  = null;
+		num.textContent = '0';
+		function step(now) {
+			if (start === null) start = now + delay;
+			var t = Math.max(0, Math.min(1, (now - start) / length));
+			var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+			num.textContent = String(Math.round(eased * target));
+			if (t < 1) requestAnimationFrame(step);
+		}
+		requestAnimationFrame(step);
+	}
+	if (qs('.dtpost-success-row > .dtpost-check')) countUp(qs('.dtpost-success-wrap'));
+
 	function slugify(s) {
 		return (s||'').toLowerCase()
 			.replace(/[^\w\s-]/g,'').replace(/[\s_]+/g,'-').replace(/^-+|-+$/g,'');
@@ -398,6 +419,57 @@
 
 		/* ── Tags ──────────────────────────────────────────────────────────── */
 		initTags();
+
+		/* ── Import SEO check ──────────────────────────────────────────────────
+		   Scored on the server, so the rules and their wording live in one place
+		   (DTPost_SEO_Check). Re-run a moment after the person stops typing; a
+		   slower answer to an older request is ignored. */
+		var checkPanel = qs('#dtpost-check-panel');
+		var checkTimer = null;
+		var checkSeq   = 0;
+		function editorContent() {
+			var ed = (typeof tinyMCE !== 'undefined') ? tinyMCE.get('dtpost_content_editor') : null;
+			if (ed && !ed.isHidden()) return ed.getContent();
+			var ta = qs('#dtpost_content_editor');
+			return ta ? ta.value : '';
+		}
+		function refreshCheck() {
+			if (!checkPanel) return;
+			clearTimeout(checkTimer);
+			checkTimer = setTimeout(function() {
+				var seq = ++checkSeq;
+				var fd  = new FormData();
+				fd.append('action',  'dtpost_seo_check');
+				fd.append('nonce',   DTPOST.nonce);
+				fd.append('title',   titleInput ? titleInput.value : '');
+				fd.append('slug',    slugInput ? slugInput.value : '');
+				fd.append('content', editorContent());
+				fetch(DTPOST.ajax_url, { method: 'POST', body: fd, credentials: 'same-origin' })
+					.then(function(r) { return r.json(); })
+					.then(function(resp) {
+						if (seq !== checkSeq || !resp || !resp.success) return;
+						checkPanel.innerHTML = resp.data.html;
+					})
+					.catch(function() {});
+			}, 700);
+		}
+		if (checkPanel) {
+			[titleInput, slugInput, qs('#dtpost_content_editor')].forEach(function(el) {
+				if (el) el.addEventListener('input', refreshCheck);
+			});
+			if (slugOkBtn)     slugOkBtn.addEventListener('click', refreshCheck);
+			if (slugCancelBtn) slugCancelBtn.addEventListener('click', refreshCheck);
+
+			// TinyMCE may start after this script runs.
+			var hookEditor = function(ed) {
+				if (ed && ed.id === 'dtpost_content_editor') ed.on('change keyup undo redo', refreshCheck);
+			};
+			if (typeof tinyMCE !== 'undefined') {
+				if (tinyMCE.get('dtpost_content_editor')) hookEditor(tinyMCE.get('dtpost_content_editor'));
+				tinyMCE.on('AddEditor', function(e) { hookEditor(e.editor); });
+			}
+			countUp(checkPanel);
+		}
 
 		/* ── Modal wiring ──────────────────────────────────────────────────── */
 		function closeModal() { if (modal) modal.style.display = 'none'; }
